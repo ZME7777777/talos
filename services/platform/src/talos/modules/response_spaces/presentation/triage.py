@@ -31,3 +31,10 @@ async def batch_events(
     return await run_sync(
         db, lambda session: triage_queries.batch_events(session, space_id, batch_id, offset, limit)
     )
+
+
+@router.post("/response-spaces/{space_id}/events/{event_id}/retry-triage")
+async def retry_event_triage(space_id: str, event_id: str, db: Db) -> dict:
+    from talos.modules.response_spaces.application.triage_retry import retry_event
+
+    return await run_sync(db, lambda session: retry_event(session, space_id, event_id))

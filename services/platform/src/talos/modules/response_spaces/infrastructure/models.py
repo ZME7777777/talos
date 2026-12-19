@@ -425,8 +425,13 @@ class ResponseTriageBatchEvent(Base):
             "event_id",
             name="uq_response_triage_batch_event",
         ),
-        UniqueConstraint(
-            "owner_user_id", "space_id", "event_id", name="uq_response_triage_event_claim"
+        Index(
+            "uq_response_triage_event_claim",
+            "owner_user_id",
+            "space_id",
+            "event_id",
+            unique=True,
+            postgresql_where=text("decision_state IN ('PENDING', 'RETRY')"),
         ),
         CheckConstraint(
             "decision_state IN ('PENDING', 'DECIDED', 'RETRY', 'REVIEW')",
