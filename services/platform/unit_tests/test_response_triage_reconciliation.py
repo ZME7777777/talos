@@ -70,10 +70,12 @@ def test_missing_completion_receipt_preserves_decisions_and_marks_undecided_for_
     grant = SimpleNamespace(revoked_at=None)
     db = Mock()
     db.scalar.side_effect = [segment, batch, None, event]
-    db.scalars.return_value.all.side_effect = [[SimpleNamespace(event_id="event")], [grant]]
+    member = SimpleNamespace(event_id="event", decision_state="PENDING")
+    db.scalars.return_value.all.side_effect = [[member], [grant]]
     assert apply(db, {"execution_status": status, "ready": True}) == "NEEDS_REVIEW"
     assert batch.state == "FAILED"
     assert batch.last_error_code == "RESPONSE_TRIAGE_COMPLETION_MISSING"
     assert event.triage_state == "REVIEW"
+    assert member.decision_state == "REVIEW"
     assert grant.revoked_at is not None
     assert segment.state == "FAILED"

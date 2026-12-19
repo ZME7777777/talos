@@ -104,6 +104,7 @@ def reconcile_completed_batch(
             )
             if event is not None and event.triage_state == "CLAIMED":
                 event.triage_state = "REVIEW"
+                member.decision_state = "REVIEW"
         grants = db.scalars(
             select(ResponseToolGrant)
             .where(
