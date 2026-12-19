@@ -1,5 +1,6 @@
 """Transactional decisions for the exact events held by a native triage grant."""
 
+import re
 from typing import Literal
 
 from sqlalchemy import select
@@ -65,6 +66,22 @@ def decide(
         return {"decision": event.triage_decision_json, "duplicate": True}
     if not reason.strip():
         raise DomainError("RESPONSE_DECISION_REASON_REQUIRED", "分诊原因不能为空", 422)
+    # Explicit structured markers survive old native MCP tool schemas which
+    # do not yet advertise service_key. Never infer a service from prose.
+    content = getattr(event, "normalized_content", "")
+    explicit_keys = set(
+        re.findall(
+            r"(?<![A-Za-z0-9_])service_key=([A-Za-z0-9][A-Za-z0-9_.:/-]{0,199})(?![A-Za-z0-9_.:/-])",
+            content if isinstance(content, str) else "",
+        )
+    )
+    if len(explicit_keys) > 1:
+        raise DomainError("RESPONSE_SERVICE_KEY_AMBIGUOUS", "事件包含多个服务标识，请复核", 409)
+    explicit_key = next(iter(explicit_keys), None)
+    if explicit_key is not None:
+        if service_key is not None and service_key.strip() != explicit_key:
+            raise DomainError("RESPONSE_SERVICE_KEY_MISMATCH", "分诊服务标识与原始事件不一致", 409)
+        service_key = explicit_key
     if service_key is not None:
         service_key = service_key.strip()
         if not service_key or len(service_key) > 200:
