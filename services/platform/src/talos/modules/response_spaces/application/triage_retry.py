@@ -41,6 +41,8 @@ def retry_event(db, space_id, event_id):
         )
         .with_for_update()
     ).all()
+    if not memberships:
+        raise DomainError("RESPONSE_EVENT_RETRY_UNCONFIRMED", "事件缺少原分诊批次，需先核对", 409)
     for member in memberships:
         batch = db.scalar(
             select(ResponseTriageBatch).where(

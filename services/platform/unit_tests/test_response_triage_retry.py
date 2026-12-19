@@ -55,3 +55,17 @@ def test_running_source_batch_cannot_be_requeued():
     ):
         retry_event(db, "space", "event")
     db.flush.assert_not_called()
+
+
+def test_review_without_original_membership_requires_reconciliation():
+    db = Mock()
+    db.scalar.return_value = SimpleNamespace(triage_state="REVIEW", triage_decision_json=None)
+    db.scalars.return_value.all.return_value = []
+    with (
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        pytest.raises(DomainError) as failure,
+    ):
+        retry_event(db, "space", "event")
+    assert failure.value.code == "RESPONSE_EVENT_RETRY_UNCONFIRMED"
+    db.flush.assert_not_called()
