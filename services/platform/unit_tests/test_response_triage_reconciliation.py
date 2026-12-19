@@ -32,7 +32,7 @@ def apply(db, readiness):
         ("unknown", True, "WAIT", "ACTIVE"),
         ("idle", False, "WAIT", "ACTIVE"),
         ("idle", True, "CONTINUE", "WAITING"),
-        ("finished", True, "SEAL", "SEALED"),
+        ("finished", True, "CONTINUE", "WAITING"),
         ("error", True, "NEEDS_REVIEW", "FAILED"),
     ],
 )

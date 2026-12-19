@@ -9,7 +9,7 @@ from talos.shared.errors import DomainError
 
 @pytest.mark.parametrize(
     "status,ready",
-    [("running", False), ("paused", True), ("finished", True), ("idle", False), ("unknown", True)],
+    [("running", False), ("paused", True), ("idle", False), ("unknown", True)],
 )
 def test_only_idle_can_update_native_grant(status, ready):
     binding = SimpleNamespace(owner_user_id="owner", lifecycle="ACTIVE")
@@ -33,10 +33,11 @@ def test_only_idle_can_update_native_grant(status, ready):
     runtime.update_conversation_secrets.assert_not_called()
 
 
-def test_idle_installs_persisted_grant_without_sending_message():
+@pytest.mark.parametrize("status", ["idle", "finished"])
+def test_idle_installs_persisted_grant_without_sending_message(status):
     binding = SimpleNamespace(owner_user_id="owner", lifecycle="ACTIVE")
     runtime = Mock()
-    runtime.input_readiness.return_value = SimpleNamespace(execution_status="idle", ready=True)
+    runtime.input_readiness.return_value = SimpleNamespace(execution_status=status, ready=True)
     db = Mock()
     with (
         patch(

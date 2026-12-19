@@ -32,9 +32,15 @@ def test_unknown_readiness_does_not_release_fence(value):
     assert disposition(value, batch_completed=True) == "WAIT"
 
 
-def test_finished_requires_new_segment_and_incomplete_requires_review():
-    assert disposition({"execution_status": "finished"}, batch_completed=True) == "SEAL"
-    assert disposition({"execution_status": "finished"}, batch_completed=False) == "NEEDS_REVIEW"
+def test_finished_turn_is_reusable_only_with_ready_and_completed_batch():
+    assert (
+        disposition({"execution_status": "finished", "ready": True}, batch_completed=True)
+        == "CONTINUE"
+    )
+    assert (
+        disposition({"execution_status": "finished", "ready": True}, batch_completed=False)
+        == "NEEDS_REVIEW"
+    )
 
 
 def test_idle_is_reusable_only_after_business_completion():

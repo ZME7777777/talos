@@ -13,7 +13,11 @@ def disposition(readiness: dict[str, Any], *, batch_completed: bool) -> TriageDi
     if status in {"running", "starting", "executing", "stopping"}:
         return "WAIT"
     if status == "finished":
-        return "SEAL" if batch_completed else "NEEDS_REVIEW"
+        return (
+            ("CONTINUE" if batch_completed else "NEEDS_REVIEW")
+            if readiness.get("ready") is True
+            else "WAIT"
+        )
     if status in {"error", "stuck"}:
         return "NEEDS_REVIEW"
     # PAUSED may be a deliberate human action; never auto-resume it.

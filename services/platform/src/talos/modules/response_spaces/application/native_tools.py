@@ -181,7 +181,7 @@ def update_native_access(db: Session, batch_id: str, binding: AgentConversationB
     handle = usage_reconciliation_handle(db, binding)
     runtime = get_runtime()
     readiness = runtime.input_readiness(handle)
-    if readiness.execution_status != "idle" or readiness.ready is not True:
+    if readiness.execution_status not in {"idle", "finished"} or readiness.ready is not True:
         raise DomainError("RESPONSE_TRIAGE_NOT_IDLE", "分诊会话尚未空闲", 409)
     values = prepare(db, batch_id, binding)
     runtime.update_conversation_secrets(handle, values)
