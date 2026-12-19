@@ -73,7 +73,9 @@ def test_review_without_original_membership_requires_reconciliation():
 
 def test_already_queued_retry_is_idempotent_and_does_not_rewrite_memberships():
     db = Mock()
-    db.scalar.return_value = SimpleNamespace(id="event", triage_state="PENDING")
+    db.scalar.return_value = SimpleNamespace(
+        id="event", triage_state="PENDING", triage_decision_json=None
+    )
     with (
         patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
         patch(PREFIX + "current_user_id", return_value="owner"),
@@ -132,3 +134,21 @@ def test_missing_event_is_not_revealed_or_requeued():
     assert "owner_user_id = 'owner'" in sql
     assert "space_id = 'space'" in sql
     db.flush.assert_not_called()
+
+
+def test_pending_projection_with_committed_decision_cannot_claim_retry_success():
+    db = Mock()
+    db.scalar.return_value = SimpleNamespace(
+        id="event",
+        triage_state="PENDING",
+        triage_decision_json={"action": "CREATE_ISSUE", "issue_id": "existing"},
+    )
+    with (
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        pytest.raises(DomainError) as failure,
+    ):
+        retry_event(db, "space", "event")
+    assert failure.value.code == "RESPONSE_EVENT_RETRY_STATE"
+    db.flush.assert_not_called()
+    db.scalars.assert_not_called()

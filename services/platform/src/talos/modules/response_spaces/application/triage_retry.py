@@ -28,6 +28,8 @@ def retry_event(db, space_id, event_id):
     )
     if event is None:
         raise DomainError("RESPONSE_EVENT_NOT_FOUND", "事件不存在", 404)
+    if event.triage_decision_json is not None:
+        raise DomainError("RESPONSE_EVENT_RETRY_STATE", "已有分诊决定的事件不能重试", 409)
     if event.triage_state == "PENDING":
         return {"event_id": event.id, "triage_state": "PENDING", "already_queued": True}
     if event.triage_state != "REVIEW" or event.triage_decision_json is not None:
