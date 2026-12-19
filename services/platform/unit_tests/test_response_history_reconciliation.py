@@ -23,7 +23,10 @@ def test_committed_delivery_precedes_checkpoint_advance():
     committed = Mock(return_value={"accepted": True})
     reconciler = HistoryReconciler(client, "sessions", clock=lambda: 1000, monotonic=lambda: 1)
     with (
-        patch(PREFIX + "normalize_history_message", return_value={"message_id": "message"}),
+        patch(
+            PREFIX + "normalize_history_message",
+            return_value={"message_id": "message", "create_time": "900000"},
+        ),
         patch(
             PREFIX + "CommittedCollectorDelivery",
             return_value=committed,
@@ -31,7 +34,7 @@ def test_committed_delivery_precedes_checkpoint_advance():
     ):
         reconciler.tick([(binding, spool)], stop=Event())
     factory.assert_called_once_with("sessions", owner_user_id="owner", space_id="space")
-    committed.assert_called_once_with({"message_id": "message"})
+    committed.assert_called_once_with({"message_id": "message", "create_time": "900000"})
     assert spool.connection.execute("select completed from history_checkpoints").fetchone() == (1,)
 
 
@@ -39,7 +42,7 @@ def test_failed_delivery_keeps_original_page_for_retry():
     binding, spool, client = setup()
     reconciler = HistoryReconciler(client, "sessions", clock=lambda: 1000, monotonic=lambda: 1)
     with (
-        patch(PREFIX + "normalize_history_message", return_value={}),
+        patch(PREFIX + "normalize_history_message", return_value={"create_time": "900000"}),
         patch(
             PREFIX + "CommittedCollectorDelivery",
             return_value=Mock(side_effect=RuntimeError()),
@@ -91,3 +94,20 @@ def test_failing_destination_does_not_starve_other_spaces():
     assert other_spool.connection.execute(
         "select completed from history_checkpoints"
     ).fetchone() == (1,)
+
+
+@pytest.mark.parametrize("timestamp", ["699999", "1001000"])
+def test_out_of_window_history_record_cannot_commit_or_advance(timestamp):
+    binding, spool, client = setup()
+    reconciler = HistoryReconciler(client, "sessions", clock=lambda: 1000, monotonic=lambda: 1)
+    committed = Mock(return_value={"accepted": True})
+    with (
+        patch(PREFIX + "normalize_history_message", return_value={"create_time": timestamp}),
+        patch(PREFIX + "CommittedCollectorDelivery", return_value=committed),
+        pytest.raises(ValueError, match="outside requested window"),
+    ):
+        reconciler.tick([(binding, spool)], stop=Event())
+    committed.assert_not_called()
+    assert spool.connection.execute(
+        "select completed,page_token from history_checkpoints"
+    ).fetchone() == (0, None)

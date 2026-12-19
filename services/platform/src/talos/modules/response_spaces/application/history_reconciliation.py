@@ -49,6 +49,12 @@ class HistoryReconciler:
                 raise InterruptedError("History delivery stopped")
             payload = normalize_history_message(record, chat_id=chat)
             if payload is not None:
+                # Feishu history bounds are seconds; message timestamps are
+                # milliseconds. Reject unexpected records before intake so a
+                # malformed page cannot silently expand collection coverage.
+                timestamp = int(payload["create_time"])
+                if timestamp < window[0] * 1000 or timestamp >= (window[1] + 1) * 1000:
+                    raise ValueError("History message outside requested window")
                 result = committed(payload)
                 if result.get("accepted") is not True:
                     # A removed trigger must not silently advance its checkpoint.
