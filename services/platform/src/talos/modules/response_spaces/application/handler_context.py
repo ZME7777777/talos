@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from talos.modules.response_spaces.application import handler_authorization, issue_work, issues
 from talos.modules.response_spaces.infrastructure.models import (
     ResponseIssueEvent,
+    ResponseIssueEvidence,
     ResponseIssueWork,
 )
 from talos.shared.errors import DomainError
@@ -60,9 +61,19 @@ def read_context(
         result["delivered_through_version"] = work.delivered_evidence_version
         return result
     if resource == "original_event" and event_id:
+        if type(work.target_evidence_version) is not int or work.target_evidence_version < 1:
+            raise DomainError("RESPONSE_WORK_EVIDENCE_UNKNOWN", "任务证据边界未知，需核对", 409)
         linked = db.scalar(
             select(ResponseIssueEvent.id)
+            .join(
+                ResponseIssueEvidence,
+                (ResponseIssueEvidence.owner_user_id == ResponseIssueEvent.owner_user_id)
+                & (ResponseIssueEvidence.space_id == ResponseIssueEvent.space_id)
+                & (ResponseIssueEvidence.issue_id == ResponseIssueEvent.issue_id)
+                & (ResponseIssueEvidence.source_event_id == ResponseIssueEvent.event_id),
+            )
             .where(
+                ResponseIssueEvidence.version <= work.target_evidence_version,
                 ResponseIssueEvent.owner_user_id == grant.owner_user_id,
                 ResponseIssueEvent.space_id == grant.space_id,
                 ResponseIssueEvent.issue_id == work.issue_id,

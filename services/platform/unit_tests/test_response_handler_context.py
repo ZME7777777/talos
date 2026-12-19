@@ -31,7 +31,10 @@ def test_assignment_uses_server_authorized_issue():
 
 def test_unrelated_original_event_is_rejected():
     db = Mock()
-    db.scalar.side_effect = [SimpleNamespace(id="work", issue_id="authorized-issue"), None]
+    db.scalar.side_effect = [
+        SimpleNamespace(id="work", issue_id="authorized-issue", target_evidence_version=2),
+        None,
+    ]
     with (
         patch(PREFIX + "handler_authorization.authenticate", return_value=grant()),
         patch(PREFIX + "issues.original_event") as original,
@@ -91,3 +94,27 @@ def test_contiguous_page_advances_delivery_watermark():
         result = read_context(db, "token", resource="evidence", after_version=2)
     assert result["delivered_through_version"] == 4
     db.flush.assert_called_once()
+
+
+def test_original_event_query_enforces_frozen_evidence_ceiling():
+    from sqlalchemy.dialects import postgresql
+
+    db = Mock()
+    db.scalar.side_effect = [
+        SimpleNamespace(id="work", issue_id="issue", target_evidence_version=2),
+        None,
+    ]
+    with (
+        patch(PREFIX + "handler_authorization.authenticate", return_value=grant()),
+        patch(PREFIX + "issues.original_event") as original,
+        pytest.raises(DomainError),
+    ):
+        read_context(db, "token", resource="original_event", event_id="future-event")
+    sql = str(
+        db.scalar.call_args.args[0].compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
+    assert "response_issue_evidence.version <= 2" in sql
+    assert "response_issue_evidence.source_event_id = response_issue_events.event_id" in sql
+    original.assert_not_called()
