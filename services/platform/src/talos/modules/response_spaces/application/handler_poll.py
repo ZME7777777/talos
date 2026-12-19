@@ -31,12 +31,7 @@ def poll_completed_work(db: Session, work_id: str) -> None:
             ResponseHandlerGrant.work_id == work.id,
         )
     )
-    if (
-        grant is None
-        or grant.revoked_at is None
-        or work.evaluated_at is None
-        or work.binding_id != grant.binding_id
-    ):
+    if grant is None or work.binding_id != grant.binding_id:
         raise DomainError("RESPONSE_HANDLER_COMPLETION_UNCONFIRMED", "处理完成回执需要核对", 409)
     binding = db.scalar(
         select(AgentConversationBinding).where(
@@ -54,7 +49,7 @@ def poll_completed_work(db: Session, work_id: str) -> None:
         if exc.status >= 500:
             raise TaskDeferred("RESPONSE_HANDLER_READINESS_UNAVAILABLE", 15) from None
         raise
-    action = disposition(readiness, batch_completed=True)
+    action = disposition(readiness, batch_completed=work.evaluated_at is not None)
     if action == "WAIT":
         raise TaskDeferred("RESPONSE_HANDLER_NATIVE_STILL_ACTIVE", 5)
     db.expire_all()
@@ -71,8 +66,29 @@ def poll_completed_work(db: Session, work_id: str) -> None:
         current is None
         or current.binding_id != binding_id
         or current.state not in {"DISPATCHING", "RUNNING"}
-        or current.evaluated_at is None
     ):
+        return
+    # Recompute using the locked receipt: it may arrive during the native read.
+    action = disposition(readiness, batch_completed=current.evaluated_at is not None)
+    if current.evaluated_at is None:
+        current.state = "FAILED"
+        current.last_error_code = "RESPONSE_HANDLER_EVALUATION_MISSING"
+        from talos.shared.database import now
+
+        # Termination does not imply business success. Retire only this task's
+        # authorization; leave evidence and reviewed versions unchanged.
+        current_grant = db.scalar(
+            select(ResponseHandlerGrant)
+            .where(
+                ResponseHandlerGrant.owner_user_id == owner,
+                ResponseHandlerGrant.work_id == work_id,
+                ResponseHandlerGrant.binding_id == binding_id,
+            )
+            .with_for_update()
+        )
+        if current_grant is not None and current_grant.revoked_at is None:
+            current_grant.revoked_at = now()
+        db.flush()
         return
     current.state = "FAILED" if action == "NEEDS_REVIEW" else "SUCCEEDED"
     if action == "NEEDS_REVIEW":

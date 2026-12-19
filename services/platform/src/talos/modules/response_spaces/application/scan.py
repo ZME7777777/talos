@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 def recover_completed_work_polls(db: Session, *, limit: int = 50) -> int:
-    """Restore lost poll intents only for explicit evaluation acknowledgements."""
+    """Observe all dispatched work, including sessions missing evaluation receipts."""
     from talos.modules.response_spaces.infrastructure.models import ResponseIssueWork
     from talos.modules.tasks.infrastructure.models import BackgroundTask
 
@@ -22,7 +22,6 @@ def recover_completed_work_polls(db: Session, *, limit: int = 50) -> int:
         select(ResponseIssueWork)
         .where(
             ResponseIssueWork.state.in_(["DISPATCHING", "RUNNING"]),
-            ResponseIssueWork.evaluated_at.is_not(None),
             ResponseIssueWork.binding_id.is_not(None),
             ~exists(
                 select(BackgroundTask.id).where(
