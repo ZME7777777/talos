@@ -31,7 +31,7 @@ class HistoryCheckpoint:
         start, end, token, completed = row
         if completed:
             # Small overlap covers same-second delivery and source indexing delay.
-            start, end, token = max(initial_seconds, end - 30), max(end, now_seconds), None
+            start, end, token = max(0, end - 30), max(end, now_seconds), None
             with self.connection:
                 self.connection.execute(
                     "UPDATE history_checkpoints SET start_seconds=?,end_seconds=?,"
