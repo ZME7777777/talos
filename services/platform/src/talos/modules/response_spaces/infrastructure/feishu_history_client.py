@@ -74,12 +74,19 @@ class FeishuHistoryClient:
         }
         if page_token is not None:
             parameters["page_token"] = page_token
-        result = self._read(
-            Request(
-                "https://open.feishu.cn/open-apis/im/v1/messages?" + urlencode(parameters),
-                headers={"Authorization": "Bearer " + self._access_token()},
+        try:
+            result = self._read(
+                Request(
+                    "https://open.feishu.cn/open-apis/im/v1/messages?" + urlencode(parameters),
+                    headers={"Authorization": "Bearer " + self._access_token()},
+                )
             )
-        )
+        except HistoryReadError:
+            # A cached token may have been revoked before its advertised expiry.
+            # Retry only on the next bounded collection cycle; the caller keeps
+            # the fixed page/checkpoint unchanged when this request fails.
+            self._token, self._expires = None, 0
+            raise
         data = result.get("data")
         if not isinstance(data, dict):
             raise HistoryReadError("Invalid Feishu history response")

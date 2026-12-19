@@ -57,3 +57,29 @@ def test_invalid_page_scope_never_requests_network(window):
 
     with pytest.raises(ValueError):
         FeishuHistoryClient("cli_test", "secret", opener=fail).page("oc_group", window)
+
+
+def test_failed_history_read_refreshes_token_before_retrying_same_page():
+    requests = []
+    responses = iter(
+        [
+            {"code": 0, "tenant_access_token": "old-token", "expire": 7200},
+            {"code": 99991663},
+            {"code": 0, "tenant_access_token": "new-token", "expire": 7200},
+            {"code": 0, "data": {"items": [], "has_more": False}},
+        ]
+    )
+
+    def open_request(request, timeout):
+        requests.append(request)
+        return io.BytesIO(json.dumps(next(responses)).encode())
+
+    client = FeishuHistoryClient("cli_test", "secret", opener=open_request)
+    with pytest.raises(HistoryReadError):
+        client.page("oc_group", (100, 200, "page-two"))
+    assert len(requests) == 2  # No hidden immediate retry loop.
+    assert client.page("oc_group", (100, 200, "page-two")) == ([], False, None)
+    assert len(requests) == 4
+    assert requests[1].full_url == requests[3].full_url
+    assert requests[1].get_header("Authorization") == "Bearer old-token"
+    assert requests[3].get_header("Authorization") == "Bearer new-token"
