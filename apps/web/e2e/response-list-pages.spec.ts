@@ -41,3 +41,31 @@ test('event center searches on server, pages and restores tab query', async ({ p
   expect(reads).toContainEqual({ resource: 'issues', query: '超时', offset: 0 });
   await expect(page.locator('.rs-rail > footer').getByRole('button', { name: '监听机器人' })).toBeVisible();
 });
+
+test('review event retries from original event dialog without reopening details', async ({ page }) => {
+  let retries = 0;
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace(/^.*\/api\/v1/, '');
+    let body: unknown = [];
+    if (path === '/auth/me') body = { id: 'tester', username: 'tester', role: 'SUPER_ADMIN', can_use_agent_sessions: true };
+    else if (path === '/response-spaces/list-page') {
+      const resource = new URL(route.request().url()).searchParams.get('resource');
+      body = resource === 'spaces'
+        ? { items: [{ id: 'space-a', name: '恢复空间', status: 'PAUSED', row_version: 1 }], total: 1 }
+        : { items: [{ id: 'event-a', trigger_name: '测试触发器', content: '待复核告警', triage_state: 'REVIEW' }], total: 1 };
+    } else if (path.endsWith('/original')) body = { original_payload: { text: '原始告警' } };
+    else if (path.endsWith('/retry-triage')) { retries += 1; body = { event_id: 'event-a', triage_state: 'PENDING', already_queued: false }; }
+    else if (path.endsWith('/feishu-connection')) body = { configured: false };
+    else if (path.includes('/configuration/')) body = { configuration: {}, row_version: 1 };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '事件中心', exact: true }).click();
+  await page.getByRole('button').filter({ hasText: '待复核告警' }).click();
+  const retry = page.getByRole('button', { name: '重新分诊', exact: true });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('已重新排队');
+  expect(retries).toBe(1);
+});
