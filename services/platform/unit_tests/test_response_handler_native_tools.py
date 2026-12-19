@@ -48,13 +48,8 @@ def test_new_handler_grant_reuses_existing_native_capability():
     assert grant.fencing_generation == 1
 
 
-def test_finished_handler_is_not_restarted_or_given_new_access():
-    import pytest
-
-    from talos.modules.response_spaces.application.handler_native_tools import (
-        update_native_access,
-    )
-    from talos.shared.errors import DomainError
+def test_finished_handler_accepts_new_grant_without_restarting_old_turn():
+    from talos.modules.response_spaces.application.handler_native_tools import update_native_access
 
     binding = SimpleNamespace(owner_user_id="owner", lifecycle="ACTIVE")
     runtime = Mock()
@@ -63,14 +58,14 @@ def test_finished_handler_is_not_restarted_or_given_new_access():
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(
-            "talos.modules.agent_sessions.application.conversations.usage_reconciliation_handle"
+            "talos.modules.agent_sessions.application.conversations.usage_reconciliation_handle",
+            return_value="handle",
         ),
         patch("talos.runtime.dependencies.get_runtime", return_value=runtime),
-        patch(prefix + "prepare") as prepare_grant,
+        patch(prefix + "prepare", return_value={"access": "token"}) as prepare_grant,
     ):
-        with pytest.raises(DomainError) as failure:
-            update_native_access(Mock(), "work", binding)
-    assert failure.value.code == "RESPONSE_HANDLER_CONVERSATION_FINISHED"
-    prepare_grant.assert_not_called()
-    runtime.update_conversation_secrets.assert_not_called()
+        db = Mock()
+        update_native_access(db, "work", binding)
+    prepare_grant.assert_called_once_with(db, "work", binding)
+    runtime.update_conversation_secrets.assert_called_once_with("handle", {"access": "token"})
     runtime.run.assert_not_called()

@@ -21,6 +21,8 @@ test('event center searches on server, pages and restores tab query', async ({ p
   });
   await page.goto('/');
   await page.getByRole('button', { name: '事件中心', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '搜索事件池', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^问题库/ }).click();
   const search = page.getByRole('textbox', { name: '搜索问题库', exact: true });
   await expect(search).toBeVisible();
   await search.fill('数据库');
