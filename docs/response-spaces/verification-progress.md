@@ -1,3 +1,38 @@
+# 2026-12-20 混合问题与停机恢复验收补记
+
+当前线上 API、stream-api、worker 为 `fbbfe7bd`。API/stream-api 健康；
+本地响应域 512 项测试通过。以下为真实运行证据，覆盖后文旧待验收状态。
+
+FW-AT-MIX-022846 四条非 @ 消息全部入库，source_message_id 独立数为 4。
+正常心跳 FILTERED，audit-j 重复告警 LINK 原问题；另外两个独立服务分别建问题。
+cache-mix-a 问题 ec38f3a2-ce2d-4cd0-adb4-4d426f490696 的处理任务 SUCCEEDED，
+评估回执 2026-12-19T18:34:18.778704Z，binding 为
+73d462e1-c5f3-48e0-8bd7-521bb169dc7f。
+index-mix-b 问题 6a044652-7eaa-4d21-8f0e-017e5b63de4c 的处理任务 SUCCEEDED，
+评估回执 2026-12-19T18:33:12.627188Z，binding 为
+ecc56c83-f4d8-45a8-baac-196967f70612。两条任务均完成原生终态对账。
+
+本轮发现旧会话缓存工具 schema 未传 service_key；问题的 service_key 为 NULL，
+不能把本轮正确分诊当作服务标识约束已经覆盖。`fbbfe7bd` 已部署服务端对显式
+service_key=... 标记的识别：不从散文猜测服务，多个不同显式标记拒绝决策，
+调用参数与明确原文不一致时拒绝；仍需部署后的真实标识回归。
+
+FW-AT-RECOVERY-021911：停止 Worker 后发送两条普通消息，再启动 Worker。
+两条全部补收入库且各一条，心跳 FILTERED，重复告警 LINK/attention=false。
+audit-j 处理任务数保持 2、不同 binding 数保持 1。该测试只证明短停机恢复，
+不证明超长停机、大规模分页或首次启用五分钟窗口之前的历史导入。
+
+Runtime 配置隔离检查：限定用户目录扫描 66 个文件，发现旧监听应用在
+/home/flowweave/.lark-cli/config.json 的 keychain 引用。已在 Runtime 外的
+受保护目录备份后原子移除该应用配置，保留另外一个应用配置；复扫无监听
+应用标识，未发现监听相关环境变量。没有读取或输出秘密值。
+这是有限范围配置检查，不证明所有缓存、历史文件或 keychain 存储均已清除。
+
+仍未闭环：历史原生会话连接迁移、旧失败事件和任务的正式恢复入口、部署后
+显式服务标识回归、完整页面回归及更全面的隔离核对。整体目标仍未完成。
+
+---
+
 # 2026-12-20 普通消息历史补收实测
 
 线上 API/stream-api/worker 已部署 `499cc2d7`。全响应域 506 项测试通过。
