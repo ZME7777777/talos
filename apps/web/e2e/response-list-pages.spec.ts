@@ -69,3 +69,43 @@ test('review event retries from original event dialog without reopening details'
   await expect(page.getByRole('status')).toContainText('已重新排队');
   expect(retries).toBe(1);
 });
+
+
+test('late original event response cannot replace a newer event dialog', async ({ page }) => {
+  let releaseFirst!: () => void;
+  const firstResponse = new Promise<void>(resolve => { releaseFirst = resolve; });
+  let firstRequested!: () => void;
+  const firstStarted = new Promise<void>(resolve => { firstRequested = resolve; });
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^.*\/api\/v1/, '');
+    let body: unknown = [];
+    if (path === '/auth/me') body = { id: 'tester', username: 'tester', role: 'SUPER_ADMIN', can_use_agent_sessions: true };
+    else if (path === '/response-spaces/list-page') {
+      const resource = url.searchParams.get('resource');
+      body = resource === 'spaces'
+        ? { items: [{ id: 'space-a', name: '恢复空间', status: 'PAUSED', row_version: 1 }], total: 1 }
+        : resource === 'events'
+          ? { items: ['first', 'second'].map(id => ({ id, trigger_name: '测试触发器', content: `${id}告警`, triage_state: 'REVIEW' })), total: 2 }
+          : { items: [], total: 0 };
+    } else if (path.endsWith('/events/first/original')) {
+      firstRequested();
+      await firstResponse;
+      body = { original_payload: { text: '过期原始消息' } };
+    } else if (path.endsWith('/events/second/original')) body = { original_payload: { text: '最新原始消息' } };
+    else if (path.endsWith('/feishu-connection')) body = { configured: false };
+    else if (path.includes('/configuration/')) body = { configuration: {}, row_version: 1 };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '事件中心', exact: true }).click();
+  await page.getByRole('button').filter({ hasText: 'first告警' }).click();
+  await firstStarted;
+  await page.getByRole('button').filter({ hasText: 'second告警' }).click();
+  await expect(page.locator('.rs-raw-event')).toContainText('最新原始消息');
+  const oldResponse = page.waitForResponse(response => response.url().endsWith('/events/first/original'));
+  releaseFirst();
+  await oldResponse;
+  await expect(page.locator('.rs-raw-event')).toContainText('最新原始消息');
+  await expect(page.locator('.rs-raw-event')).not.toContainText('过期原始消息');
+});
