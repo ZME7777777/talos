@@ -46,6 +46,17 @@ def build_sdk_runner(container):
                     stop.wait(2)
             if stop.is_set():
                 return
+            from talos.modules.response_spaces.application.history_reconciliation import (
+                HistoryReconciler,
+            )
+            from talos.modules.response_spaces.infrastructure.feishu_history_client import (
+                FeishuHistoryClient,
+            )
+
+            history = HistoryReconciler(
+                FeishuHistoryClient(app_id, secret),
+                container.database.blocking_sessions,
+            )
             source = CliSpool(root / (app + ".sqlite3"))
             try:
 
@@ -65,6 +76,7 @@ def build_sdk_runner(container):
                         return  # Retain source events until destinations exist.
                     with ExitStack() as cleanup:
                         destinations = []
+                        history_destinations = []
                         for binding in bindings:
                             directory = root
                             for segment in (
@@ -77,6 +89,7 @@ def build_sdk_runner(container):
                                     raise ValueError("Unsafe SDK destination queue")
                             spool = CliSpool(directory / (app + ".sqlite3"))
                             cleanup.callback(spool.close)
+                            history_destinations.append((binding, spool))
                             destinations.append(
                                 SpaceDestination(
                                     binding.space_id,
@@ -94,6 +107,13 @@ def build_sdk_runner(container):
                             {"events": source.pending(100)}, fanout, source.acknowledge
                         )
                         results = fanout.flush()
+                        # Long-connection delivery is drained first. History uses
+                        # independent per-space checkpoints and the same DB keys.
+                        try:
+                            history.tick(history_destinations, stop=stop)
+                            container.metrics.gauge("flowweave_response_history_failed", 0)
+                        except Exception:
+                            container.metrics.gauge("flowweave_response_history_failed", 1)
                         container.metrics.gauge(
                             "flowweave_response_collector_failed",
                             int(any(r.deferred for r in results.values())),
