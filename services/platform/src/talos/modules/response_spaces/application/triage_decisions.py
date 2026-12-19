@@ -26,6 +26,7 @@ def decide(
     issue_id: str | None = None,
     title: str | None = None,
     requires_attention: bool = True,
+    service_key: str | None = None,
 ) -> dict:
     grant = tool_authorization.authenticate(db, token, write=True)
     batch = db.scalar(
@@ -64,15 +65,23 @@ def decide(
         return {"decision": event.triage_decision_json, "duplicate": True}
     if not reason.strip():
         raise DomainError("RESPONSE_DECISION_REASON_REQUIRED", "分诊原因不能为空", 422)
+    if service_key is not None:
+        service_key = service_key.strip()
+        if not service_key or len(service_key) > 200:
+            raise DomainError("RESPONSE_SERVICE_KEY_INVALID", "服务标识无效", 422)
     if action == "CREATE_ISSUE":
         if not title or not title.strip() or issue_id:
             raise DomainError("RESPONSE_DECISION_INVALID", "新建问题需提供标题", 422)
-        created = issues.create_issue(db, grant.space_id, title, None)
+        created = issues.create_issue(db, grant.space_id, title, service_key)
         issue_id = created["id"]
     if action in {"CREATE_ISSUE", "LINK_ISSUE"}:
         if not issue_id:
             raise DomainError("RESPONSE_DECISION_INVALID", "请选择关联问题", 422)
         item = issues.issue(db, grant.space_id, issue_id, lock=True)
+        if service_key and item.service_key and service_key != item.service_key:
+            raise DomainError(
+                "RESPONSE_SERVICE_MISMATCH", "事件与问题的服务标识不同，请重新核对关联", 409
+            )
         issues.append_evidence(
             db,
             grant.space_id,
@@ -86,6 +95,7 @@ def decide(
     event.triage_decision_json = {
         "action": action,
         "reason": reason,
+        "service_key": service_key,
         "issue_id": issue_id,
         "batch_id": batch.id,
         "binding_id": grant.binding_id,

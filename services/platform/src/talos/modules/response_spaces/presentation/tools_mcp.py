@@ -64,6 +64,15 @@ class DecisionArguments(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
     issue_id: str | None = Field(default=None, max_length=36)
     title: str | None = Field(default=None, max_length=300)
+    service_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description=(
+            "Exact service identifier from the event, when explicit. "
+            "Never infer from symptoms or link different services by symptoms alone."
+        ),
+    )
     requires_attention: bool = Field(
         default=True,
         description=(

@@ -22,7 +22,9 @@ def test_link_decision_preserves_attention_classification(requires_attention):
     )
     with (
         patch(PREFIX + "tool_authorization.authenticate", return_value=grant),
-        patch(PREFIX + "issues.issue", return_value=SimpleNamespace(row_version=3)),
+        patch(
+            PREFIX + "issues.issue", return_value=SimpleNamespace(row_version=3, service_key=None)
+        ),
         patch(PREFIX + "issues.append_evidence") as append,
     ):
         result = decide(
@@ -53,7 +55,9 @@ def test_new_issue_always_requires_initial_processing():
     with (
         patch(PREFIX + "tool_authorization.authenticate", return_value=grant),
         patch(PREFIX + "issues.create_issue", return_value={"id": "issue"}),
-        patch(PREFIX + "issues.issue", return_value=SimpleNamespace(row_version=1)),
+        patch(
+            PREFIX + "issues.issue", return_value=SimpleNamespace(row_version=1, service_key=None)
+        ),
         patch(PREFIX + "issues.append_evidence") as append,
     ):
         result = decide(
@@ -67,3 +71,37 @@ def test_new_issue_always_requires_initial_processing():
         )
     assert append.call_args.kwargs["requires_attention"] is True
     assert result["decision"]["requires_attention"] is True
+
+
+def test_explicit_service_mismatch_cannot_append_evidence():
+    from talos.shared.errors import DomainError
+
+    db = Mock()
+    db.scalar.side_effect = [
+        SimpleNamespace(id="batch"),
+        SimpleNamespace(decision_state="PENDING"),
+        SimpleNamespace(triage_decision_json=None),
+    ]
+    grant = SimpleNamespace(
+        owner_user_id="owner", space_id="space", batch_id="batch", binding_id="binding"
+    )
+    with (
+        patch(PREFIX + "tool_authorization.authenticate", return_value=grant),
+        patch(
+            PREFIX + "issues.issue",
+            return_value=SimpleNamespace(row_version=1, service_key="market-service"),
+        ),
+        patch(PREFIX + "issues.append_evidence") as append,
+        pytest.raises(DomainError) as failure,
+    ):
+        decide(
+            db,
+            "token",
+            event_id="event",
+            action="LINK_ISSUE",
+            reason="same symptom",
+            issue_id="issue",
+            service_key="inventory-f",
+        )
+    assert failure.value.code == "RESPONSE_SERVICE_MISMATCH"
+    append.assert_not_called()
