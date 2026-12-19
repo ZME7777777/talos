@@ -28,7 +28,7 @@ def test_recovery_enqueues_original_owner_and_identity():
     assert "background_tasks.owner_user_id = response_triage_batches.owner_user_id" in sql
     assert "FOR UPDATE OF response_triage_batches SKIP LOCKED" in sql
     assert "response_triage_sessions.state = 'ACTIVE'" in sql
-    assert "response_triage_batches.state = 'SUCCEEDED'" in sql
+    assert "response_triage_batches.state IN ('RUNNING', 'SUCCEEDED')" in sql
     assert "response_events" not in sql
 
 

@@ -44,7 +44,7 @@ def test_running_native_defers_and_preserves_identity():
 
 def test_incomplete_batch_does_not_poll_native():
     db = Mock()
-    db.scalar.return_value = SimpleNamespace(state="RUNNING")
+    db.scalar.return_value = SimpleNamespace(state="FAILED")
     prefix = "talos.modules.response_spaces.application.triage_poll."
     with (
         patch(prefix + "current_user_id", return_value="owner"),

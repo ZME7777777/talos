@@ -24,7 +24,7 @@ def poll_completed_batch(db: Session, batch_id: str) -> None:
             ResponseTriageBatch.owner_user_id == owner, ResponseTriageBatch.id == batch_id
         )
     )
-    if batch is None or batch.state != "SUCCEEDED":
+    if batch is None or batch.state not in {"RUNNING", "SUCCEEDED"}:
         return
     segment = db.scalar(
         select(ResponseTriageSession).where(

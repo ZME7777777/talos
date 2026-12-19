@@ -108,7 +108,7 @@ def recover_completed_batch_polls(db: Session, *, limit: int = 50) -> int:
             & (ResponseTriageSession.id == ResponseTriageBatch.triage_session_id),
         )
         .where(
-            ResponseTriageBatch.state == "SUCCEEDED",
+            ResponseTriageBatch.state.in_(["RUNNING", "SUCCEEDED"]),
             ResponseTriageSession.state == "ACTIVE",
             ResponseTriageSession.binding_id.is_not(None),
             ~exists(

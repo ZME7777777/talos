@@ -52,7 +52,7 @@ def test_late_observation_never_releases_new_work(change):
         binding_id="other" if change == "binding" else "binding", state="ACTIVE"
     )
     batch = SimpleNamespace(
-        state="RUNNING" if change == "batch_state" else "SUCCEEDED",
+        state="FAILED" if change == "batch_state" else "SUCCEEDED",
         fencing_generation=4 if change == "generation" else 3,
     )
     db = Mock()
@@ -60,3 +60,20 @@ def test_late_observation_never_releases_new_work(change):
     assert apply(db, {"execution_status": "idle", "ready": True}) == "UNCHANGED"
     assert segment.state == "ACTIVE"
     db.flush.assert_not_called()
+
+
+@pytest.mark.parametrize("status", ["finished", "error", "idle"])
+def test_missing_completion_receipt_preserves_decisions_and_marks_undecided_for_review(status):
+    segment = SimpleNamespace(binding_id="binding", state="ACTIVE")
+    batch = SimpleNamespace(state="RUNNING", fencing_generation=3)
+    event = SimpleNamespace(triage_state="CLAIMED")
+    grant = SimpleNamespace(revoked_at=None)
+    db = Mock()
+    db.scalar.side_effect = [segment, batch, None, event]
+    db.scalars.return_value.all.side_effect = [[SimpleNamespace(event_id="event")], [grant]]
+    assert apply(db, {"execution_status": status, "ready": True}) == "NEEDS_REVIEW"
+    assert batch.state == "FAILED"
+    assert batch.last_error_code == "RESPONSE_TRIAGE_COMPLETION_MISSING"
+    assert event.triage_state == "REVIEW"
+    assert grant.revoked_at is not None
+    assert segment.state == "FAILED"
