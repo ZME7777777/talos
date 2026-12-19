@@ -31,7 +31,7 @@ from talos.modules.response_spaces.infrastructure.models import (
     ResponseTriageSession,
 )
 from talos.modules.users.application.security import current_user_id
-from talos.shared.credentials_crypto import decrypt_secret, encrypt_secret
+from talos.shared.credentials_crypto import encrypt_secret
 from talos.shared.database import now, uid
 from talos.shared.errors import DomainError
 from talos.shared.settings import get_settings
@@ -159,9 +159,14 @@ def prepare(db: Session, batch_id: str, binding: AgentConversationBinding) -> di
                 **published_snapshot_fields(binding.id, published),
             )
         )
+    from talos.modules.response_spaces.application.mcp_connections import (
+        prepare as prepare_connection,
+    )
+
+    connection_token = prepare_connection(db, binding, space_id=batch.space_id, role="triage")
     db.flush()
     db.commit()
-    return {SECRET_NAME: decrypt_secret(grant.encrypted_token)}
+    return {SECRET_NAME: connection_token}
 
 
 def update_native_access(db: Session, batch_id: str, binding: AgentConversationBinding) -> None:

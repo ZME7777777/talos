@@ -12,6 +12,7 @@ from talos.modules.response_spaces.application import (
     handler_authorization,
     handler_completion,
     handler_context,
+    mcp_connections,
 )
 from talos.modules.users.application.security import tenant_user
 from talos.shared.http import get_container, run_blocking_history, run_blocking_mutation
@@ -22,6 +23,12 @@ MCP_PATH = handler_authorization.MCP_PATH
 
 class HandlerReadArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    work_id: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+        description="Connection credentials require the assignment ID from the task message.",
+    )
     resource: Literal["assignment", "issue", "evidence", "original_event"]
     after_version: int = Field(default=0, ge=0)
     limit: int = Field(default=30, ge=1, le=50)
@@ -35,12 +42,22 @@ TOOL = {
 }
 
 
+class CompleteArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    work_id: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+        description="Connection credentials require the assignment ID from the task message.",
+    )
+
+
 COMPLETE_TOOL = {
     "name": "complete_response_work",
     "description": (
         "Confirm evaluation of all evidence in this assignment; newer evidence stays pending."
     ),
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "inputSchema": CompleteArguments.model_json_schema(),
 }
 
 
@@ -57,11 +74,12 @@ async def handle(request: Request) -> Response:
     if not header.startswith("Bearer "):
         raise handler_authorization.denied()
     token = header[7:]
-    owner, _ = handler_authorization.identity(token)
+    owner = mcp_connections.transport_owner(token, role="handler")
     container = get_container(request)
     with tenant_user(owner):
         await run_blocking_history(
-            container, lambda db: bool(handler_authorization.authenticate(db, token))
+            container,
+            lambda db: bool(mcp_connections.authenticate_transport(db, token, role="handler")),
         )
     decision = await container.rate_limiter.allow(
         "response-handler-mcp", owner, limit=120, window_seconds=60
@@ -110,10 +128,15 @@ async def handle(request: Request) -> Response:
     try:
         with tenant_user(owner):
             if params["name"] == COMPLETE_TOOL["name"]:
-                if params.get("arguments", {}) != {}:
-                    raise ValueError()
+                args = CompleteArguments.model_validate(params.get("arguments", {}))
                 result = await run_blocking_mutation(
-                    container, lambda db: handler_completion.complete_work(db, token)
+                    container,
+                    lambda db: handler_completion.complete_work(
+                        db,
+                        mcp_connections.assignment_token(
+                            db, token, role="handler", assignment_id=args.work_id
+                        ),
+                    ),
                 )
             else:
                 args = HandlerReadArguments.model_validate(params.get("arguments", {}))
@@ -122,7 +145,13 @@ async def handle(request: Request) -> Response:
                 )
                 result = await operation(
                     container,
-                    lambda db: handler_context.read_context(db, token, **args.model_dump()),
+                    lambda db: handler_context.read_context(
+                        db,
+                        mcp_connections.assignment_token(
+                            db, token, role="handler", assignment_id=args.work_id
+                        ),
+                        **args.model_dump(exclude={"work_id"}),
+                    ),
                 )
     except (ValueError, ValidationError):
         return reply(identity, {"code": -32602, "message": "Invalid tool arguments"}, error=True)

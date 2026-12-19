@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from talos.modules.response_spaces.application import (
     issues,
+    mcp_connections,
     tool_authorization,
     triage_decisions,
     triage_queries,
@@ -24,6 +25,12 @@ MCP_PATH = tool_authorization.MCP_PATH
 
 class ReadArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    batch_id: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+        description="Connection credentials require the assignment ID from the task message.",
+    )
     resource: str = Field(pattern=r"^(assignment|batch|issues|issue|evidence|original_event)$")
     issue_id: str | None = Field(default=None, max_length=36)
     event_id: str | None = Field(default=None, max_length=36)
@@ -46,6 +53,12 @@ TOOL = {
 
 class DecisionArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    batch_id: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+        description="Connection credentials require the assignment ID from the task message.",
+    )
     event_id: str = Field(min_length=1, max_length=36)
     action: Literal["IGNORE", "CREATE_ISSUE", "LINK_ISSUE"]
     reason: str = Field(min_length=1, max_length=2000)
@@ -65,10 +78,22 @@ DECIDE_TOOL = {
     "description": "Commit a decision for an assigned event.",
     "inputSchema": DecisionArguments.model_json_schema(),
 }
+
+
+class CompleteArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    batch_id: str | None = Field(
+        default=None,
+        min_length=36,
+        max_length=36,
+        description="Connection credentials require the assignment ID from the task message.",
+    )
+
+
 COMPLETE_TOOL = {
     "name": "complete_response_batch",
     "description": "Complete only after every event has a decision.",
-    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    "inputSchema": CompleteArguments.model_json_schema(),
 }
 
 
@@ -103,11 +128,12 @@ async def handle(request: Request) -> Response:
     if not header.startswith("Bearer "):
         raise tool_authorization.denied()
     token = header[7:]
-    owner, _ = tool_authorization.identity(token)
+    owner = mcp_connections.transport_owner(token, role="triage")
     container = get_container(request)
     with tenant_user(owner):
         await run_blocking_history(
-            container, lambda db: bool(tool_authorization.authenticate(db, token))
+            container,
+            lambda db: bool(mcp_connections.authenticate_transport(db, token, role="triage")),
         )
     decision = await container.rate_limiter.allow(
         "response-mcp", owner, limit=120, window_seconds=60
@@ -158,18 +184,37 @@ async def handle(request: Request) -> Response:
             if params["name"] == DECIDE_TOOL["name"]:
                 args = DecisionArguments.model_validate(params.get("arguments", {}))
                 result = await run_blocking_mutation(
-                    container, lambda db: triage_decisions.decide(db, token, **args.model_dump())
+                    container,
+                    lambda db: triage_decisions.decide(
+                        db,
+                        mcp_connections.assignment_token(
+                            db, token, role="triage", assignment_id=args.batch_id
+                        ),
+                        **args.model_dump(exclude={"batch_id"}),
+                    ),
                 )
             elif params["name"] == COMPLETE_TOOL["name"]:
-                if params.get("arguments", {}) != {}:
-                    raise ValueError()
+                complete_args = CompleteArguments.model_validate(params.get("arguments", {}))
                 result = await run_blocking_mutation(
-                    container, lambda db: triage_decisions.complete(db, token)
+                    container,
+                    lambda db: triage_decisions.complete(
+                        db,
+                        mcp_connections.assignment_token(
+                            db, token, role="triage", assignment_id=complete_args.batch_id
+                        ),
+                    ),
                 )
             else:
                 read_args = ReadArguments.model_validate(params.get("arguments", {}))
                 result = await run_blocking_history(
-                    container, lambda db: read(db, token, read_args)
+                    container,
+                    lambda db: read(
+                        db,
+                        mcp_connections.assignment_token(
+                            db, token, role="triage", assignment_id=read_args.batch_id
+                        ),
+                        read_args,
+                    ),
                 )
     except (ValueError, ValidationError):
         return reply(identity, {"code": -32602, "message": "Invalid tool arguments"}, error=True)

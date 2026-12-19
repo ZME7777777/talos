@@ -93,6 +93,7 @@ _USER_ISOLATED_TABLES = frozenset(
         "response_feishu_connections",
         "response_tool_grants",
         "response_handler_grants",
+        "response_mcp_connections",
         "response_spaces",
         "response_triggers",
         "response_events",

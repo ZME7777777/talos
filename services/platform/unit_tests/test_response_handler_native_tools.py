@@ -35,7 +35,10 @@ def test_new_handler_grant_reuses_existing_native_capability():
         patch(prefix + "resolve_version", return_value=published) as resolve,
         patch(prefix + "ensure_platform_mcp") as install,
         patch(prefix + "encrypt_secret", return_value=b"encrypted"),
-        patch(prefix + "decrypt_secret", return_value="test-token"),
+        patch(
+            "talos.modules.response_spaces.application.mcp_connections.prepare",
+            return_value="test-token",
+        ),
     ):
         result = prepare(db, "batch", binding)
     resolve.assert_called_once_with(db, "frozen-version")

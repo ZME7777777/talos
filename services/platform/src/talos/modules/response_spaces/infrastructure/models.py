@@ -674,3 +674,33 @@ class ResponseListenerBot(Base):
     row_version: Mapped[int] = mapped_column(Integer, default=1)
     updated_by_user_id: Mapped[str] = mapped_column(String(36))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class ResponseMcpConnection(Base):
+    """Stable native MCP connection identity; never an assignment authorization."""
+
+    __tablename__ = "response_mcp_connections"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id", "binding_id", "role", name="uq_response_mcp_binding_role"
+        ),
+        ForeignKeyConstraint(
+            ["owner_user_id", "space_id"],
+            ["response_spaces.owner_user_id", "response_spaces.id"],
+            ondelete="RESTRICT",
+            name="fk_response_mcp_connection_space",
+        ),
+        CheckConstraint("role IN ('triage', 'handler')", name="ck_response_mcp_connection_role"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    space_id: Mapped[str] = mapped_column(String(36), index=True)
+    binding_id: Mapped[str] = mapped_column(String(36), index=True)
+    role: Mapped[str] = mapped_column(String(16))
+    runtime_session_id: Mapped[str] = mapped_column(String(36))
+    native_conversation_id: Mapped[str] = mapped_column(String(36))
+    work_directory_version_id: Mapped[str] = mapped_column(String(36))
+    token_digest: Mapped[str] = mapped_column(String(64))
+    encrypted_token: Mapped[bytes] = mapped_column(LargeBinary)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
