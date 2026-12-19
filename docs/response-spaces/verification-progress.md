@@ -1,3 +1,44 @@
+# 2026-12-20 真实群消息回归（未通过整体验收）
+
+本节覆盖下方历史状态。当前 Windows/WSL API、stream-api、worker 已部署
+`456e0b3b`；Web 设置拆分已部署 `f65464e3`。业务库已有 0231 迁移。
+
+- `fdd3ee35`：原生轮次结束却没有评估回执的处理任务，明确 FAILED /
+  RESPONSE_HANDLER_EVALUATION_MISSING，不再永久 RUNNING，不伪造成功。
+- `1164c5c4`：处理任务允许向 ready/finished 原生会话追加新用户轮次；
+  不直接调用 /run 重启旧轮次。真实接续沿用原 Binding 并成功进入 RUNNING。
+- `456e0b3b`：完成分诊批次后 ready/finished 回到 WAITING，允许同一天复用
+  会话；保留日切、暂停、活动批次与配置版本栅栏。真实跨批次复用仍需验收。
+- 本轮定向状态、授权、完成和接续测试共 52 项通过；列表服务端搜索、分页、
+  Tab 查询恢复的 Playwright 用例通过（受控 API 夹具，并非真实后端 E2E）。
+
+新监听应用的认证、群历史读取、长连接 endpoint 获取均成功。
+FW-AT-D010347 四条普通消息 webhook 全返回成功，也全部能从目标群历史读取，
+但没有 SDK 回调和入库，不能宣称全群消息监听通过。
+FW-AT-E-01 的 @机器人消息成功回调、入库、分诊、新建问题和启动处理。
+FW-AT-F 四条 @消息全部入库：三条通过规则；一条 INFO 被过滤。
+三条通过规则的消息在同一个分诊批次中处理；重复和升级告警均 LINK 到
+catalog-d 的同一问题，重复 requires_attention=false，升级为 true。
+但 inventory-f 独立服务消息被模型错误 LINK 到 market-service；判定失败。
+FW-AT-G 三条突发 @重复告警全部入库并分诊为 LINK_ISSUE。
+
+真实处理接续暴露授权缺陷：更新 OpenHands conversation secrets 后，既有 MCP
+客户端仍使用初始化时展开的旧请求头，401，最终缺少评估回执。
+两个旧 UNKNOWN 任务仅在核对旧失败码为 CONVERSATION_FINISHED、且正式
+AgentMessageSubmission 不存在后，显式重排同一 work/binding；追加成功，
+但 MCP 授权刷新失败，最终 FAILED；不能把成功投递等同业务处理成功。
+
+固定 source lock c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5 的
+LocalConversation.update_secrets 仅更新 Secret Registry；MCP config 在初始化时
+expand_mcp_servers，既有客户端不会随 Registry 更新。下一步必须修复正式
+原生 MCP 刷新契约，或设计独立且严格隔离的连接认证/业务授权；不得通过接受
+已撤销旧任务凭据、伪造回执、读取文本推断成功或换新会话掩盖问题。
+
+整体验收剩余：普通群消息接收完整性、跨批次分诊授权刷新、处理原会话接续
+与完成回执、独立问题误关联防护、故障恢复、Runtime 历史 CLI 凭据隔离审计。
+
+---
+
 # 响应空间验证进度
 
 ## 处理评估回执与原生运行收口
