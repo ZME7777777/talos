@@ -58,3 +58,36 @@ def test_stop_does_not_fetch_history():
     stop.set()
     HistoryReconciler(client, "sessions").tick([(binding, spool)], stop=stop)
     client.page.assert_not_called()
+
+
+def test_removed_destination_is_not_read_from_stale_rotation():
+    binding, spool, client = setup()
+    ticks = iter([1, 1, 4, 4])
+    reconciler = HistoryReconciler(
+        client, "sessions", clock=lambda: 1000, monotonic=lambda: next(ticks)
+    )
+    client.page.return_value = ([], False, None)
+    reconciler.tick([(binding, spool)], stop=Event())
+    client.page.reset_mock()
+    reconciler.tick([], stop=Event())
+    client.page.assert_not_called()
+
+
+def test_failing_destination_does_not_starve_other_spaces():
+    binding, spool, client = setup()
+    other = SimpleNamespace(owner_user_id="owner", space_id="space-b", chat_ids={"oc_other"})
+    other_spool = SimpleNamespace(connection=sqlite3.connect(":memory:"))
+    ticks = iter([1, 1, 4, 4])
+    reconciler = HistoryReconciler(
+        client, "sessions", clock=lambda: 1000, monotonic=lambda: next(ticks)
+    )
+    client.page.side_effect = [RuntimeError("source unavailable"), ([], False, None)]
+    destinations = [(binding, spool), (other, other_spool)]
+    with pytest.raises(RuntimeError):
+        reconciler.tick(destinations, stop=Event())
+    reconciler.tick(destinations, stop=Event())
+    assert [call.args[0] for call in client.page.call_args_list] == ["oc_group", "oc_other"]
+    assert spool.connection.execute("select completed from history_checkpoints").fetchone() == (0,)
+    assert other_spool.connection.execute(
+        "select completed from history_checkpoints"
+    ).fetchone() == (1,)
