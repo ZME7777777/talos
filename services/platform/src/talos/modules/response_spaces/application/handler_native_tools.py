@@ -92,22 +92,26 @@ def prepare(db: Session, work_id: str, binding: AgentConversationBinding) -> dic
         published = resolve_version(db, grant.capability_version_id)
         if published.version.digest != grant.capability_digest:
             raise DomainError("RESPONSE_NATIVE_DIGEST_INVALID", "问题处理能力身份无效", 409)
+    elif reference is not None:
+        # A running native MCP client keeps the credential it expanded when it
+        # was initialized. Writing a new token into the Secret Registry alone
+        # cannot reach that client, so the continued task would be rejected
+        # with no way to recover. Refuse the rotation until the MCP connection
+        # itself can be re-established with the new token.
+        raise DomainError(
+            "RESPONSE_NATIVE_ACCESS_STALE",
+            "处理会话仍持有旧的工具凭据，需重建连接后恢复",
+            409,
+        )
     else:
-        if reference is not None:
-            # A continuation keeps the capability frozen on the native session.
-            # Installing today's version would conflict with its existing MCP.
-            published = resolve_version(db, reference.capability_version_id)
-        else:
-            base_url = get_settings().platform_mcp_base_url
-            if not base_url:
-                raise DomainError("RESPONSE_MCP_UNCONFIGURED", "平台 MCP 地址未配置", 409)
-            published = ensure_platform_mcp(
-                db,
-                PlatformMcp(
-                    SERVER_NAME, MCP_PATH, "Bearer ${" + SECRET_NAME + "}", "响应空间问题处理"
-                ),
-                validated_url(base_url, MCP_PATH),
-            )
+        base_url = get_settings().platform_mcp_base_url
+        if not base_url:
+            raise DomainError("RESPONSE_MCP_UNCONFIGURED", "平台 MCP 地址未配置", 409)
+        published = ensure_platform_mcp(
+            db,
+            PlatformMcp(SERVER_NAME, MCP_PATH, "Bearer ${" + SECRET_NAME + "}", "响应空间问题处理"),
+            validated_url(base_url, MCP_PATH),
+        )
         grant_id = uid()
         token = f"fwh1.{owner}.{grant_id}.{secrets.token_urlsafe(32)}"
         grant = ResponseHandlerGrant(
