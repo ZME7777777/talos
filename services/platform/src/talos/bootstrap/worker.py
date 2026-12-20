@@ -147,11 +147,12 @@ def _is_permanent_task_failure(task: Any, exception: Exception) -> bool:
         return True
     if not isinstance(exception, DomainError):
         return False
-    if (
-        task.task_type == "DISPATCH_RESPONSE_HANDLER"
-        and exception.code == "RESPONSE_HANDLER_CONVERSATION_FINISHED"
-    ):
-        # Native finished conversations cannot be resumed by retrying delivery.
+    if task.task_type == "DISPATCH_RESPONSE_HANDLER" and exception.code in {
+        "RESPONSE_HANDLER_CONVERSATION_FINISHED",
+        "RESPONSE_NATIVE_ACCESS_STALE",
+    }:
+        # Native finished conversations cannot be resumed by retrying delivery,
+        # and a connected MCP client cannot receive a rotated credential.
         return True
     if task.task_type == "PUBLISH_ENVIRONMENT_VERSION" and exception.code in {
         "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH",
