@@ -19,7 +19,17 @@ from talos.shared.errors import DomainError
 
 
 def list_page(
-    db, resource, *, space_id=None, issue_id=None, query="", status="", offset=0, limit=20
+    db,
+    resource,
+    *,
+    space_id=None,
+    issue_id=None,
+    query="",
+    status="",
+    sort="",
+    order="desc",
+    offset=0,
+    limit=20,
 ):
     models = {
         "spaces": ResponseSpace,
@@ -31,7 +41,23 @@ def list_page(
         "linked-events": ResponseEvent,
     }
     model = models.get(resource)
-    if model is None or offset < 0 or not 1 <= limit <= 100 or len(query) > 200:
+    sortable = {
+        "spaces": ["name", "status", "created_at"],
+        "triggers": ["name", "enabled", "created_at"],
+        "issues": ["issue_number", "title", "status", "severity", "evidence_version"],
+        "events": ["received_at", "triage_state"],
+        "linked-events": ["received_at", "triage_state"],
+        "triage": ["business_date", "segment_no", "state"],
+        "evidence": ["version", "created_at"],
+    }
+    if (
+        model is None
+        or offset < 0
+        or not 1 <= limit <= 100
+        or len(query) > 200
+        or order not in ("asc", "desc")
+        or (sort and sort not in sortable[resource])
+    ):
         raise DomainError("RESPONSE_LIST_QUERY_INVALID", "列表查询参数无效", 422)
     if resource != "spaces":
         read_space(db, space_id)
@@ -72,10 +98,10 @@ def list_page(
     if status and resource == "issues":
         statement = statement.where(model.status == status)
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
-    order = model.created_at if hasattr(model, "created_at") else model.id
-    rows = db.scalars(
-        statement.order_by(order.desc(), model.id.desc()).offset(offset).limit(limit)
-    ).all()
+    primary = getattr(model, sort) if sort else getattr(model, "created_at", model.id)
+    direction = primary.asc() if order == "asc" else primary.desc()
+    tiebreak = model.id.asc() if order == "asc" else model.id.desc()
+    rows = db.scalars(statement.order_by(direction, tiebreak).offset(offset).limit(limit)).all()
     allowed = {
         "spaces": ["id", "name", "status", "row_version"],
         "triggers": [
@@ -182,5 +208,7 @@ def list_page(
         "total": total,
         "offset": offset,
         "limit": limit,
+        "sort": sort,
+        "order": order,
         "next_offset": offset + limit if offset + limit < total else None,
     }

@@ -25,6 +25,8 @@ async def response_list_page(
     issue_id: str | None = None,
     query: str = Query(default="", max_length=200),
     status: str = Query(default="", max_length=30),
+    sort: str = Query(default="", max_length=30),
+    order: str = Query(default="desc", max_length=4),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> dict:
@@ -39,6 +41,8 @@ async def response_list_page(
             issue_id=issue_id,
             query=query,
             status=status,
+            sort=sort,
+            order=order,
             offset=offset,
             limit=limit,
         ),

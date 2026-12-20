@@ -58,3 +58,17 @@
 .rs-pagination{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 0;color:#809087;font-size:12px}.rs-pagination button:disabled{opacity:.4;cursor:default}.rs-list-search{margin:0!important;width:min(340px,100%);box-sizing:border-box}.rs-rail>footer:has(.rs-listener-settings){display:flex;flex-direction:column;align-items:stretch}.rs-rail>footer .rs-pagination{justify-content:center;padding:0 0 6px}
 
 .rs-settings-page{display:flex;gap:28px;align-items:flex-start}.rs-settings-sidebar{width:170px;flex-shrink:0;display:flex;flex-direction:column;gap:6px;position:sticky;top:0}.rs-settings-sidebar>button{display:flex;align-items:center;gap:8px;border:0;background:transparent;text-align:left;padding:10px 12px;color:#71857a;border-radius:6px;cursor:pointer;font:inherit}.rs-settings-sidebar>button.active{background:#e7efea;color:#35634c}.rs-settings-sidebar>button:first-child{margin-bottom:12px}.rs-settings-body{min-width:0;flex:1}.rs-settings-form input[readonly]{padding:10px 12px;border:1px solid #dde6df;border-radius:6px;background:#f7faf8;color:inherit;font:inherit}@media(max-width:850px){.rs-settings-page{gap:16px}.rs-settings-sidebar{width:135px}}
+
+.rs-sort{border:0;background:transparent;padding:0;display:inline-flex;align-items:center;gap:4px;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}.rs-sort.active{color:#386c58;font-weight:600}.rs-sort:hover{color:#386c58}
+.rs-event-table .rs-table-head,.rs-event-table .rs-table-row{grid-template-columns:minmax(240px,1fr) 130px 190px}.rs-event-table .rs-table-row{cursor:pointer}.rs-time{justify-content:space-between!important;color:#8a959d;font-size:11px;font-variant-numeric:tabular-nums}
+/* Fixed chrome: only the two list regions scroll, never the page. */
+[data-page-tab="response-spaces"]{height:100%;max-height:100%;overflow:hidden}
+.rs-page{height:100%;min-height:0;max-height:100%;overflow:hidden}
+.rs-rail,.rs-main{height:100%;min-height:0;overflow:hidden}
+.rs-tree{flex:1;min-height:0;overflow-y:auto}
+.rs-head,.rs-tabs{flex-shrink:0}
+.rs-content{flex:1;min-height:0;overflow-y:auto}
+.rs-settings-page{height:100%;min-height:0;align-items:stretch}
+.rs-settings-sidebar{max-height:100%;overflow-y:auto}
+.rs-settings-body{min-height:0;overflow-y:auto}
+.rs-table{overflow-x:auto}
