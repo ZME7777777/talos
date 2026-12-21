@@ -23,11 +23,13 @@ MCP_PATH = handler_authorization.MCP_PATH
 
 class HandlerReadArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    work_id: str | None = Field(
-        default=None,
+    work_id: str = Field(
         min_length=36,
         max_length=36,
-        description="Connection credentials require the assignment ID from the task message.",
+        description=(
+            "The assignment ID from the task message. Every call must repeat it; "
+            "the connection cannot infer the assignment."
+        ),
     )
     resource: Literal["assignment", "issue", "evidence", "original_event"]
     after_version: int = Field(default=0, ge=0)
@@ -44,11 +46,13 @@ TOOL = {
 
 class CompleteArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    work_id: str | None = Field(
-        default=None,
+    work_id: str = Field(
         min_length=36,
         max_length=36,
-        description="Connection credentials require the assignment ID from the task message.",
+        description=(
+            "The assignment ID from the task message. Every call must repeat it; "
+            "the connection cannot infer the assignment."
+        ),
     )
 
 

@@ -88,6 +88,8 @@ def dispatch_initial_batch(db: Session, batch_id: str) -> dict:
         reasoning_effort=config.get("reasoning_effort"),
         content=(
             f"处理分诊批次 {batch_id}。"
+            f"每次调用 read_response_context、decide_response_event 或 complete_response_batch "
+            f"都必须传 batch_id=\"{batch_id}\"，缺少该参数会被拒绝。"
             "先通过 read_response_context 获取 assignment 和 batch，再逐页读取 issues。"
             "创建新问题前必须检查本空间已有问题；同服务同类故障的重复、影响扩大或重启后复发，"
             "应读取候选问题的 evidence 并使用 LINK_ISSUE，只有独立根因才 CREATE_ISSUE。"

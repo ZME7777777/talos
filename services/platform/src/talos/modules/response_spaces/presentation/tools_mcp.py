@@ -25,11 +25,13 @@ MCP_PATH = tool_authorization.MCP_PATH
 
 class ReadArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    batch_id: str | None = Field(
-        default=None,
+    batch_id: str = Field(
         min_length=36,
         max_length=36,
-        description="Connection credentials require the assignment ID from the task message.",
+        description=(
+            "The triage batch ID from the task message. Every call must repeat it; "
+            "the connection cannot infer the batch."
+        ),
     )
     resource: str = Field(pattern=r"^(assignment|batch|issues|issue|evidence|original_event)$")
     issue_id: str | None = Field(default=None, max_length=36)
@@ -53,11 +55,13 @@ TOOL = {
 
 class DecisionArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    batch_id: str | None = Field(
-        default=None,
+    batch_id: str = Field(
         min_length=36,
         max_length=36,
-        description="Connection credentials require the assignment ID from the task message.",
+        description=(
+            "The triage batch ID from the task message. Every call must repeat it; "
+            "the connection cannot infer the batch."
+        ),
     )
     event_id: str = Field(min_length=1, max_length=36)
     action: Literal["IGNORE", "CREATE_ISSUE", "LINK_ISSUE"]
@@ -91,11 +95,13 @@ DECIDE_TOOL = {
 
 class CompleteArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    batch_id: str | None = Field(
-        default=None,
+    batch_id: str = Field(
         min_length=36,
         max_length=36,
-        description="Connection credentials require the assignment ID from the task message.",
+        description=(
+            "The triage batch ID from the task message. Every call must repeat it; "
+            "the connection cannot infer the batch."
+        ),
     )
 
 
