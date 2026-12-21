@@ -41,6 +41,31 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
   return <div className="rs-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><div ref={root} className="rs-dialog" role="dialog" aria-modal="true" aria-label={title} onKeyDown={e => { if (e.key !== 'Tab') return; const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button,input,textarea,[tabindex="0"]')].filter(el => !el.hasAttribute('disabled')); const first = items[0], last = items.at(-1); if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } }}><header><h3>{title}</h3><button type="button" className="rs-icon" aria-label="关闭" onClick={onClose}><X size={17}/></button></header>{children}</div></div>;
 }
 
+const ROW_MIN_HEIGHT = 50;
+const HEAD_ROW_HEIGHT = 60;
+const TABLE_CHROME_HEIGHT = 130;
+const RAIL_CHROME_HEIGHT = 250;
+const SPACE_CARD_MIN_HEIGHT = 56;
+
+/** Page capacity follows the real viewport height so a full page is always visible without scrolling. */
+function usePageCapacity(ref: { current: HTMLElement | null }, reservedChrome: number, rowHeight: number, includeHeader: boolean) {
+  const [capacity, setCapacity] = useState(20);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      if (element.clientHeight === 0) return;
+      const available = element.clientHeight - reservedChrome - (includeHeader ? HEAD_ROW_HEIGHT : 0);
+      setCapacity(Math.max(1, Math.floor(available / rowHeight)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, reservedChrome, rowHeight, includeHeader]);
+  return capacity;
+}
+
 export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
   onNavigate?: (path: string, replace?: boolean) => void;
   sessionRoute?: { spaceId: string; bindingId: string };
@@ -80,6 +105,10 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
   const [linkedPage, setLinkedPage] = useState(1);
   const [linkedTotal, setLinkedTotal] = useState(0);
   const [listLoading, setListLoading] = useState(false);
+  const railRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const spaceCapacity = usePageCapacity(railRef, RAIL_CHROME_HEIGHT, SPACE_CARD_MIN_HEIGHT, false);
+  const listCapacity = usePageCapacity(listRef, TABLE_CHROME_HEIGHT, ROW_MIN_HEIGHT, true);
 
   const [modal, setModal] = useState<'space' | 'trigger' | 'event' | 'issue-events' | 'feishu-connection'>();
   const [eventIssueId, setEventIssueId] = useState<string>();
@@ -111,7 +140,7 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
   const notify = (text: string) => setToast(text);
   useEffect(() => {
     let active = true;
-    void api.responseListPage({ resource: 'spaces', query: search, offset: (spacePage - 1) * 20, limit: 20 }).then(page => {
+    void api.responseListPage({ resource: 'spaces', query: search, offset: (spacePage - 1) * spaceCapacity, limit: spaceCapacity }).then(page => {
       const rows = page.items;
       setSpaceTotal(page.total);
       if (!active) return;
@@ -124,11 +153,15 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
       setSpaceId(current => current || mapped[0]?.id || '');
     }).catch(() => { if (active) setConnectionError('无法读取事件中心'); });
     return () => { active = false; };
-  }, [search, spacePage]);
+  }, [search, spacePage, spaceCapacity]);
   const routeSpaceId = sessionRoute?.spaceId;
   useEffect(() => {
     if (routeSpaceId) setSpaceId(routeSpaceId);
   }, [routeSpaceId]);
+  useEffect(() => {
+    const last = Math.max(1, Math.ceil(spaceTotal / spaceCapacity));
+    if (spacePage > last) setSpacePage(last);
+  }, [spaceTotal, spaceCapacity, spacePage]);
   useEffect(() => {
     if (!spaceId) return;
     let active = true;
@@ -138,12 +171,24 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
     return () => { active = false; };
   }, [spaceId]);
   useEffect(() => {
+    if (tab !== '设置' || settingsTab !== '监听机器人') return;
+    let active = true;
+    setListener(undefined);
+    void api.responseListenerBot().then(value => {
+      if (!active) return;
+      setListener(value);
+      setListenerApp(value.app_id);
+      setListenerEnabled(value.enabled || !value.configured);
+    }).catch(() => { if (active) notify('无法读取监听机器人配置'); });
+    return () => { active = false; };
+  }, [tab, settingsTab]);
+  useEffect(() => {
     if (!spaceId || !['问题库', '触发器', '事件池', '分诊记录'].includes(activeListTab)) return;
     let active = true;
     const timer = window.setTimeout(() => {
       setListLoading(true);
       const resource = tab === '问题库' ? 'issues' : activeListTab === '触发器' ? 'triggers' : tab === '事件池' ? 'events' : 'triage';
-      void api.responseListPage({ resource, space_id: spaceId, query: listState.query, status: tab === '问题库' && filter !== '全部状态' ? filter : '', sort: listState.sort, order: listState.order, offset: (listState.page - 1) * 20, limit: 20 }).then(page => {
+      void api.responseListPage({ resource, space_id: spaceId, query: listState.query, status: tab === '问题库' && filter !== '全部状态' ? filter : '', sort: listState.sort, order: listState.order, offset: (listState.page - 1) * listCapacity, limit: listCapacity }).then(page => {
         if (!active) return;
         setPageTotal(page.total);
         if (resource === 'issues') setSpaces(values => values.map(item => item.id !== spaceId ? item : { ...item, issues: page.items.map(raw => ({ id: `ISS-${String(raw.issue_number).padStart(3, '0')}`, recordId: String(raw.id), bindingId: typeof raw.primary_binding_id === 'string' ? raw.primary_binding_id : undefined, title: String(raw.title), status: String(raw.status), severity: String(raw.severity), version: Number(raw.evidence_version), count: Number(raw.event_count ?? 0), service: String(raw.service_key ?? ''), sessions: [] })) }));
@@ -154,7 +199,7 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
       }).catch(() => { if (active) setConnectionError('列表读取失败，请重试'); }).finally(() => { if (active) setListLoading(false); });
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [spaceId, tab, activeListTab, listState.page, listState.query, listState.sort, listState.order, filter]);
+  }, [spaceId, tab, activeListTab, listState.page, listState.query, listState.sort, listState.order, filter, listCapacity]);
   useEffect(() => {
     if (modal !== 'issue-events' || !eventIssueId) return;
     const selected = space.issues.find(item => item.id === eventIssueId);
@@ -169,17 +214,20 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
   }, [modal, eventIssueId, spaceId, linkedQuery, linkedPage, space.issues]);
-  const pageSize = 20;
   const filteredIssues = space.issues;
   const filteredTriggers = space.triggers;
   const filteredEvents = serverEvents;
   const filteredTriage = triageSessions;
   const filteredSpaces = visibleSpaceIds.map(id => spaces.find(item => item.id === id)).filter((item): item is Space => Boolean(item));
   const listCount = pageTotal;
-  const currentPage = Math.min(listState.page, Math.max(1, Math.ceil(listCount / pageSize)));
+  const currentPage = Math.min(listState.page, Math.max(1, Math.ceil(listCount / listCapacity)));
   const pageItems = <T,>(items: T[]) => items;
   const listSearch = <label className="rs-search rs-list-search"><Search size={14}/><input aria-label={`搜索${activeListTab}`} placeholder={`搜索${activeListTab}`} value={listState.query} onChange={event => changeList({ query: event.target.value, page: 1 })}/></label>;
-  const pager = <div className="rs-pagination" aria-label={`${activeListTab}分页`}><span>共 {listCount} 条</span><button type="button" className="secondary" disabled={listLoading || currentPage <= 1} onClick={() => changeList({ page: currentPage - 1 })}>上一页</button><span>{currentPage} / {Math.max(1, Math.ceil(listCount / pageSize))}</span><button type="button" className="secondary" disabled={listLoading || currentPage * pageSize >= listCount} onClick={() => changeList({ page: currentPage + 1 })}>下一页</button></div>;
+  const pager = <div className="rs-pagination" aria-label={`${activeListTab}分页`}><span>共 {listCount} 条</span><button type="button" className="secondary" disabled={listLoading || currentPage <= 1} onClick={() => changeList({ page: currentPage - 1 })}>上一页</button><span>{currentPage} / {Math.max(1, Math.ceil(listCount / listCapacity))}</span><button type="button" className="secondary" disabled={listLoading || currentPage * listCapacity >= listCount} onClick={() => changeList({ page: currentPage + 1 })}>下一页</button></div>;
+  useEffect(() => {
+    const last = Math.max(1, Math.ceil(pageTotal / listCapacity));
+    if (listState.page > last) changeList({ page: last });
+  }, [pageTotal, listCapacity, listState.page]);
   const apiOrigin = import.meta.env.VITE_API_BASE_URL || `${window.location.origin}${deploymentBasePath}`;
   const callbackUrl = feishuConnection.callback_path ? `${apiOrigin.replace(/\/$/, '')}${feishuConnection.callback_path}` : '';
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 3500); return () => window.clearTimeout(id); }, [toast]);
@@ -193,14 +241,15 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
   return <section className="rs-page">
     {listenerOpen && <Dialog title="监听机器人" onClose={() => { setListenerOpen(false); setListenerSecret(''); }}><form onSubmit={async e => { e.preventDefault(); if (!listener || listenerSaving) return; setListenerSaving(true); setListenerError(''); try { const value = await api.saveResponseListenerBot({ app_id: listenerApp.trim(), ...(listenerSecret ? { app_secret: listenerSecret } : {}), enabled: listenerEnabled, expected_row_version: listener.row_version }); setListener(value); setListenerSecret(''); setListenerOpen(false); notify('监听机器人已保存'); } catch { setListenerError('保存失败，请检查配置或重新打开后重试'); } finally { setListenerSaving(false); } }}><label>App ID<input required disabled={!listener?.can_manage} value={listenerApp} onChange={e => setListenerApp(e.target.value)}/></label><label>App Secret<input type="password" autoComplete="new-password" disabled={!listener?.can_manage} value={listenerSecret} onChange={e => setListenerSecret(e.target.value)} placeholder={listener?.secret_configured ? '已配置，留空保持不变' : '填写应用密钥'}/></label><label className="rs-inline-check"><input type="checkbox" disabled={!listener?.can_manage} checked={listenerEnabled} onChange={e => setListenerEnabled(e.target.checked)}/>启用监听</label><p className="rs-subtle">所有事件中心共用，仅用于接收群消息，不提供给 Agent。</p>{listenerError && <p role="alert" className="rs-regex-error">{listenerError}</p>}<footer><button type="button" className="secondary" onClick={() => { setListenerOpen(false); setListenerSecret(''); }}>关闭</button>{listener?.can_manage && <button className="primary" disabled={listenerSaving || !listenerApp.trim() || ((!listener.configured || listenerApp.trim() !== listener.app_id) && !listenerSecret)}>{listenerSaving ? '保存中' : '保存'}</button>}</footer></form></Dialog>}
 
-    <aside className="rs-rail"><header><b>事件中心</b><button type="button" className="rs-icon" aria-label="新建事件中心" onClick={() => { setName(''); setModal('space'); }}><Plus size={17}/></button></header><label className="rs-search"><Search size={14}/><input aria-label="搜索事件中心" placeholder="搜索事件中心" value={search} onChange={e => { setSearch(e.target.value); setSpacePage(1); }}/></label><div className="rs-tree">{filteredSpaces.map(s => <button type="button" key={s.id} className={`rs-space-card ${s.id === spaceId ? 'selected' : ''}`} onClick={() => selectSpace(s.id)}><Rss size={20}/><span><b>{s.name}</b></span><ChevronRight size={14}/></button>)}</div><footer><div className="rs-pagination" aria-label="事件空间分页"><button type="button" className="rs-icon" disabled={spacePage === 1} aria-label="上一页空间" onClick={() => setSpacePage(value => value - 1)}><ChevronDown style={{ transform: 'rotate(90deg)' }} size={14}/></button><span>{spacePage} / {Math.max(1, Math.ceil(spaceTotal / pageSize))}</span><button type="button" className="rs-icon" disabled={spacePage * pageSize >= spaceTotal} aria-label="下一页空间" onClick={() => setSpacePage(value => value + 1)}><ChevronRight size={14}/></button></div><button type="button" className="rs-listener-settings" aria-label="监听机器人" onClick={async () => { try { const value = await api.responseListenerBot(); setListener(value); setListenerApp(value.app_id); setListenerSecret(''); setListenerEnabled(value.enabled || !value.configured); setListenerError(''); setListenerOpen(true); } catch { notify('无法读取监听机器人配置'); } }}><Settings size={17}/><span>监听机器人</span></button></footer></aside>
+    <aside ref={railRef} className="rs-rail"><header><b>事件中心</b><button type="button" className="rs-icon" aria-label="新建事件中心" onClick={() => { setName(''); setModal('space'); }}><Plus size={17}/></button></header><label className="rs-search"><Search size={14}/><input aria-label="搜索事件中心" placeholder="搜索事件中心" value={search} onChange={e => { setSearch(e.target.value); setSpacePage(1); }}/></label><div className="rs-tree">{filteredSpaces.map(s => <button type="button" key={s.id} className={`rs-space-card ${s.id === spaceId ? 'selected' : ''}`} onClick={() => selectSpace(s.id)}><Rss size={20}/><span><b>{s.name}</b></span><ChevronRight size={14}/></button>)}</div><footer><div className="rs-pagination" aria-label="事件空间分页"><button type="button" className="rs-icon" disabled={spacePage === 1} aria-label="上一页空间" onClick={() => setSpacePage(value => value - 1)}><ChevronDown style={{ transform: 'rotate(90deg)' }} size={14}/></button><span>{spacePage} / {Math.max(1, Math.ceil(spaceTotal / spaceCapacity))}</span><button type="button" className="rs-icon" disabled={spacePage * spaceCapacity >= spaceTotal} aria-label="下一页空间" onClick={() => setSpacePage(value => value + 1)}><ChevronRight size={14}/></button></div><button type="button" className="rs-listener-settings" aria-label="事件中心设置" onClick={() => openSettings()}><Settings size={17}/><span>设置</span></button></footer></aside>
 
-    <main className="rs-main" aria-busy={listLoading}>{connectionError && <p role="alert" className="rs-regex-error">{connectionError}</p>}<header className="rs-head"><div><Rss size={19}/><h2>{space.name || '事件中心'}</h2><span className={`rs-badge ${space.paused ? 'muted' : 'green'}`}>{space.paused ? '已暂停' : '运行中'}</span></div><div><button type="button" className="secondary" disabled={!space.rowVersion} title={space.paused ? '激活时由服务端校验 Agent 配置' : undefined} onClick={async () => { if (!space.rowVersion) return; try { const value = await api.updateResponseSpace(space.id, { name: space.name, expected_row_version: space.rowVersion, status: space.paused ? 'ACTIVE' : 'PAUSED' }); update({ paused: value.status !== 'ACTIVE', rowVersion: value.row_version }); notify(value.status === 'ACTIVE' ? '事件中心已启用' : '已暂停新的分诊与派发，事件继续接收'); } catch { notify('空间状态更新失败；请先配置并保存分诊与处理 Agent'); } }}>{space.paused ? <Play size={14}/> : <Pause size={14}/>} {space.paused ? '启用自动处理' : '暂停自动处理'}</button><button type="button" className="secondary" onClick={() => openSettings()}><Settings size={14}/>设置</button></div></header>
+    <main className="rs-main" aria-busy={listLoading}>{connectionError && <p role="alert" className="rs-regex-error">{connectionError}</p>}<header className="rs-head"><div><Rss size={19}/><h2>{space.name || '事件中心'}</h2><span className={`rs-badge ${space.paused ? 'muted' : 'green'}`}>{space.paused ? '已暂停' : '运行中'}</span></div><div><button type="button" className="secondary" disabled={!space.rowVersion} title={space.paused ? '激活时由服务端校验 Agent 配置' : undefined} onClick={async () => { if (!space.rowVersion) return; try { const value = await api.updateResponseSpace(space.id, { name: space.name, expected_row_version: space.rowVersion, status: space.paused ? 'ACTIVE' : 'PAUSED' }); update({ paused: value.status !== 'ACTIVE', rowVersion: value.row_version }); notify(value.status === 'ACTIVE' ? '事件中心已启用' : '已暂停新的分诊与派发，事件继续接收'); } catch { notify('空间状态更新失败；请先配置并保存分诊与处理 Agent'); } }}>{space.paused ? <Play size={14}/> : <Pause size={14}/>} {space.paused ? '启用自动处理' : '暂停自动处理'}</button></div></header>
     {issue ? <section className="rs-content"><div className="rs-detail-heading"><button type="button" className="rs-icon" aria-label="返回问题库" onClick={() => setIssueId(undefined)}><ArrowLeft size={16}/></button><div><small>{issue.id} · {issue.service}</small><h3>{issue.title}</h3></div><span className="rs-badge green">{issue.status}</span></div><div className="rs-facts"><span>严重程度 <b>{issue.severity}</b></span><span>证据版本 <b>v{issue.version}</b></span><span>关联事件 <b>{issue.count}</b></span><span><Folder size={14}/> 独立问题工作区</span></div><h4>处理会话</h4>{issue.bindingId ? <button type="button" className="secondary" onClick={() => openBinding(issue.bindingId!)}>打开处理会话</button> : <div className="rs-empty"><Clock3 size={26}/><b>等待调度</b></div>}<h4>关联事件</h4><button type="button" className="secondary" onClick={async () => { if (!issue.recordId) return; try { const result = await api.responseIssueEvents(space.id, issue.recordId); setLinkedIssueEvents(result.items);  setEventIssueId(issue.id); setLinkedQuery(''); setLinkedPage(1); setModal('issue-events'); } catch { notify('无法读取关联事件'); } }}>查看关联事件</button>{issue.recordId && <ResponseIssueEvidence key={`${space.id}:${issue.recordId}`} spaceId={space.id} issueId={issue.recordId}/>}</section>
-    : <>{tab !== '设置' && <nav className="rs-tabs" aria-label="空间页面">{['事件池', '分诊记录', '问题库'].map(t => <button type="button" className={(tab === t || (tab === '设置' && settingsTab === t)) ? 'active' : ''} key={t} onClick={() => { setTab(t); }}>{t}{t === '问题库' && <span>{space.issues.length}</span>}</button>)}</nav>}<section className={`rs-content ${tab === '设置' ? 'rs-settings-page' : ''}`}>
-    {tab === '设置' && <aside className="rs-settings-sidebar"><button type="button" className="secondary" onClick={() => setTab('事件池')}><ArrowLeft size={14}/>返回事件池</button>{['通用配置', '分诊 Agent', '处理 Agent', '触发器'].map(section => <button type="button" key={section} className={settingsTab === section ? 'active' : ''} onClick={() => setSettingsTab(section)}>{section}</button>)}</aside>}
-    <div className="rs-settings-body">
+    : <>{tab !== '设置' && <nav className="rs-tabs" aria-label="空间页面">{['事件池', '分诊记录', '问题库'].map(t => <button type="button" className={(tab === t || (tab === '设置' && settingsTab === t)) ? 'active' : ''} key={t} onClick={() => { setTab(t); }}>{t}{t === '问题库' && <span>{space.issues.length}</span>}</button>)}</nav>}<section className={`rs-content ${tab === '设置' ? 'rs-settings-page' : 'rs-list-page'}`}>
+    {tab === '设置' && <aside className="rs-settings-sidebar"><button type="button" className="secondary" onClick={() => setTab('事件池')}><ArrowLeft size={14}/>返回事件池</button>{['通用配置', '分诊 Agent', '处理 Agent', '触发器', '监听机器人'].map(section => <button type="button" key={section} className={settingsTab === section ? 'active' : ''} onClick={() => setSettingsTab(section)}>{section}</button>)}</aside>}
+    <div ref={listRef} className="rs-settings-body">
     {tab === '设置' && settingsTab === '通用配置' && <div className="rs-settings-form"><label>空间名称<input readOnly value={space.name}/></label><div className="rs-config-line"><span>自动处理</span><span>{space.paused ? '已暂停' : '已启用'}</span></div><div className="rs-config-line"><span>分诊批次</span><span>30 条或最早事件等待 5 秒；每批最多 50 条</span></div><div className="rs-config-line"><span>会话轮换</span><span>按北京时间日切；原生会话结束或配置更新后新建</span></div><div className="rs-config-line"><span>问题调度</span><span>按待评估证据派发，同一问题串行处理</span></div></div>}
+    {tab === '设置' && settingsTab === '监听机器人' && <div className="rs-settings-form"><div><h3>监听机器人</h3><p className="rs-subtle">所有事件中心共用，仅用于接收群消息，不提供给 Agent。</p></div><div className="rs-config-line"><span>App ID</span><span>{listener ? listener.app_id || '未配置' : '读取中…'}</span></div><div className="rs-config-line"><span>App Secret</span><span>{listener ? (listener.secret_configured ? '已配置' : '未配置') : '读取中…'}</span></div><div className="rs-config-line"><span>启用监听</span><span>{listener ? (listener.enabled ? '已启用' : '已停用') : '读取中…'}</span></div><button type="button" className="primary" onClick={async () => { try { const value = await api.responseListenerBot(); setListener(value); setListenerApp(value.app_id); setListenerSecret(''); setListenerEnabled(value.enabled || !value.configured); setListenerError(''); setListenerOpen(true); } catch { notify('无法读取监听机器人配置'); } }}><Settings size={14}/>配置监听机器人</button></div>}
     {tab === '问题库' && <><div className="rs-toolbar">{listSearch}<Choice label="问题状态" value={filter} options={['全部状态', 'OPEN', 'INVESTIGATING', 'OBSERVING', 'RESOLVED', 'CLOSED']} onChange={value => { setFilter(value); changeList({ page: 1 }); }}/></div>{space.issues.length ? <div className="rs-table"><div className="rs-table-head"><SortHeader label="问题" field="title" state={listState} onSort={sortList}/><SortHeader label="状态" field="status" state={listState} onSort={sortList}/><SortHeader label="版本" field="evidence_version" state={listState} onSort={sortList}/><span>关联会话</span><span>关联事件</span></div>{pageItems(filteredIssues).map(i => <div role="button" tabIndex={0} className="rs-table-row" key={i.id} onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') setIssueId(i.id); }} onClick={() => setIssueId(i.id)}><span><b>{i.title}</b></span><span><i className={`rs-dot ${i.status === 'INVESTIGATING' ? 'running' : ''}`}/>{i.status}</span><span className="rs-version"><button type="button" className="rs-version-link" onClick={e => { e.stopPropagation(); setIssueId(i.id); }}><b>v{i.version}</b></button></span><span><button type="button" className="rs-session-link" disabled={!i.bindingId} onClick={e => { e.stopPropagation(); if (i.bindingId) openBinding(i.bindingId); }}>{i.bindingId ? '打开处理会话' : '待调度'}</button></span><span><button type="button" className="rs-session-link" onClick={async e => { e.stopPropagation(); if (!i.recordId) return; try { const result = await api.responseIssueEvents(space.id, i.recordId); setLinkedIssueEvents(result.items);  setEventIssueId(i.id); setLinkedQuery(''); setLinkedPage(1); setModal('issue-events'); } catch { notify('无法读取关联事件'); } }}>{i.count} 条事件</button><ChevronRight size={14}/></span></div>)}{!space.issues.some(i => filter === '全部状态' || i.status === filter) && <p className="rs-subtle">没有符合筛选的问题。</p>}</div> : <div className="rs-empty"><Hexagon size={32}/><b>等待第一个问题</b><p>配置触发器和 Agent 后，群消息将自动分诊并归集到这里。</p></div>}</>}
     {tab === '设置' && settingsTab === '触发器' && <><div className="rs-toolbar">{listSearch}<Choice label="触发器排序" value={listState.sort === 'created_at' ? '创建时间' : '名称'} options={['名称', '创建时间']} onChange={value => changeList({ sort: value === '创建时间' ? 'created_at' : 'name', order: 'desc', page: 1 })}/><button type="button" className="primary" onClick={() => { setName(''); setGroup(''); setHook(''); setPattern(''); setEditingTrigger(undefined); setModal('trigger'); }}><Plus size={14}/>新建触发器</button></div>{pageItems(filteredTriggers).map(t => <div className="rs-trigger" key={t.id}><span className="rs-record-icon"><Webhook size={18}/></span><button type="button" className="rs-trigger-name" onClick={() => { setName(t.name); setGroup(t.group); setHook(t.hook); setPattern(t.pattern); setEditingTrigger(t.id); setModal('trigger'); }}><b>{t.name}</b><small>{t.group}</small><small className="rs-rule-preview">过滤：{t.pattern || '全部消息'}</small></button><span className="rs-badge green">{t.enabled ? '接收中' : '已停用'}</span><button type="button" className="secondary" onClick={async () => { const id = space.id; try { await api.setResponseTriggerEnabled(id, t.id, !t.enabled); setSpaces(current => current.map(item => item.id === id ? { ...item, triggers: item.triggers.map(v => v.id === t.id ? { ...v, enabled: !v.enabled } : v) } : item)); } catch { notify('触发器状态更新失败'); } }}>{t.enabled ? '停用' : '启用'}</button></div>)}{!space.triggers.length && <div className="rs-empty"><Webhook size={30}/><b>尚未添加触发器</b><p>一个空间可接收多个飞书群的消息。</p></div>}</>}
     {tab === '事件池' && <><div className="rs-toolbar">{listSearch}</div>{filteredEvents.length ? <div className="rs-table rs-event-table"><div className="rs-table-head"><span>事件</span><SortHeader label="状态" field="triage_state" state={listState} onSort={sortList}/><SortHeader label="接收时间" field="received_at" state={listState} onSort={sortList}/></div>{pageItems(filteredEvents).map(event => <div role="button" tabIndex={0} className="rs-table-row" key={event.id} onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') e.currentTarget.click(); }} onClick={async () => { const requestId = ++originalRequestRef.current; const targetSpaceId = space.id; try { const raw = await api.responseOriginalEvent(targetSpaceId, event.id); if (requestId !== originalRequestRef.current || currentSpaceRef.current !== targetSpaceId) return; setOriginalEvent(raw); setOriginalEventSource(event.trigger_name); setEventScope({ spaceId: space.id, eventId: event.id, state: event.triage_state }); setModal('event'); } catch { notify('无法读取原始事件'); } }}><span><b>{event.content}</b><small>触发器：{event.trigger_name} · {event.id}</small></span><span><span className="rs-badge">{event.triage_state}</span></span><span className="rs-time">{event.received_at ? new Date(event.received_at).toLocaleString() : '—'}<ChevronRight size={14}/></span></div>)}</div> : <div className="rs-empty"><Bell size={30}/><b>尚未收到事件</b><p>配置飞书事件订阅和群触发器后，匹配的消息会进入事件池。</p></div>}</>}

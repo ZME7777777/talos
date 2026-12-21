@@ -11,9 +11,10 @@ test('event center searches on server, pages and restores tab query', async ({ p
       const resource = url.searchParams.get('resource') ?? '';
       const query = url.searchParams.get('query') ?? '';
       const offset = Number(url.searchParams.get('offset') ?? 0);
+      const limit = Math.max(1, Number(url.searchParams.get('limit') ?? 20));
       reads.push({ resource, query, offset });
       if (resource === 'spaces') body = { items: [{ id: 'space-a', name: '验收空间', status: 'PAUSED', row_version: 1 }], total: 1, next_offset: null };
-      else if (resource === 'issues') body = { items: [{ id: `issue-${offset}`, issue_number: offset + 1, title: `${query || '全部'}问题-${offset}`, status: 'OPEN', evidence_version: 1, event_count: 2 }], total: 41, next_offset: offset + 20 < 41 ? offset + 20 : null };
+      else if (resource === 'issues') body = { items: Array.from({ length: Math.min(limit, Math.max(0, 80 - offset)) }, (_, index) => { const number = offset + index + 1; return { id: `issue-${offset + index}`, issue_number: number, title: `${query || '全部'}问题-${offset + index}`, status: 'OPEN', evidence_version: 1, event_count: 2 }; }), total: 80, next_offset: offset + limit < 80 ? offset + limit : null };
       else body = { items: [], total: 0, next_offset: null };
     } else if (path.endsWith('/feishu-connection')) body = { configured: false };
     else if (path.includes('/configuration/')) body = { configuration: {}, row_version: 1 };
@@ -27,19 +28,28 @@ test('event center searches on server, pages and restores tab query', async ({ p
   await expect(search).toBeVisible();
   await search.fill('数据库');
   await expect(page.getByText('数据库问题-0', { exact: true })).toBeVisible();
+  const pageOneRows = await page.locator('.rs-table-row').count();
   const pager = page.getByLabel('问题库分页', { exact: true });
   await pager.getByRole('button', { name: '下一页' }).click();
-  await expect(page.getByText('数据库问题-20', { exact: true })).toBeVisible();
+  const secondPageOffset = pageOneRows;
+  const secondPageFirst = `数据库问题-${secondPageOffset}`;
+  await expect(page.getByText(secondPageFirst, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '事件池', exact: true }).click();
   await expect(page.getByRole('textbox', { name: '搜索事件池', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^问题库/ }).click();
   await expect(search).toHaveValue('数据库');
-  await expect(page.getByText('数据库问题-20', { exact: true })).toBeVisible();
+  await expect(page.getByText(secondPageFirst, { exact: true })).toBeVisible();
   await search.fill('超时');
   await expect(page.getByText('超时问题-0', { exact: true })).toBeVisible();
-  expect(reads).toContainEqual({ resource: 'issues', query: '数据库', offset: 20 });
+  expect(reads).toContainEqual({ resource: 'issues', query: '数据库', offset: secondPageOffset });
   expect(reads).toContainEqual({ resource: 'issues', query: '超时', offset: 0 });
-  await expect(page.locator('.rs-rail > footer').getByRole('button', { name: '监听机器人' })).toBeVisible();
+  await expect(page.locator('.rs-rail > footer').getByRole('button', { name: '事件中心设置' })).toBeVisible();
+  await expect(page.locator('.rs-head').getByRole('button', { name: '设置', exact: true })).toHaveCount(0);
+  await page.locator('.rs-rail > footer').getByRole('button', { name: '事件中心设置' }).click();
+  await page.getByRole('button', { name: '监听机器人', exact: true }).click();
+  await expect(page.getByRole('button', { name: '配置监听机器人' })).toBeVisible();
+  await page.getByRole('button', { name: '返回事件池' }).click();
+  await expect(page.getByRole('textbox', { name: '搜索事件池', exact: true })).toBeVisible();
 });
 
 test('review event retries from original event dialog without reopening details', async ({ page }) => {

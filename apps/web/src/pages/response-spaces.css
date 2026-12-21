@@ -61,14 +61,21 @@
 
 .rs-sort{border:0;background:transparent;padding:0;display:inline-flex;align-items:center;gap:4px;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}.rs-sort.active{color:#386c58;font-weight:600}.rs-sort:hover{color:#386c58}
 .rs-event-table .rs-table-head,.rs-event-table .rs-table-row{grid-template-columns:minmax(240px,1fr) 130px 190px}.rs-event-table .rs-table-row{cursor:pointer}.rs-time{justify-content:space-between!important;color:#8a959d;font-size:11px;font-variant-numeric:tabular-nums}
-/* Fixed chrome: only the two list regions scroll, never the page. */
-[data-page-tab="response-spaces"]{height:100%;max-height:100%;overflow:hidden}
-.rs-page{height:100%;min-height:0;max-height:100%;overflow:hidden}
+/* The event center owns the viewport below the topbar; lists paginate instead of scrolling. */
+[data-page-tab="response-spaces"]{height:calc(100dvh - 64px);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+[data-page-tab="response-spaces"]>div{flex:1;min-height:0;display:flex}
+.rs-page{flex:1;height:100%;min-height:0;max-height:none;overflow:hidden}
 .rs-rail,.rs-main{height:100%;min-height:0;overflow:hidden}
-.rs-tree{flex:1;min-height:0;overflow-y:auto}
+.rs-rail{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}
+.rs-tree{flex:unset;min-height:0;display:flex;flex-direction:column;gap:4px;overflow:hidden}
 .rs-head,.rs-tabs{flex-shrink:0}
-.rs-content{flex:1;min-height:0;overflow-y:auto}
-.rs-settings-page{height:100%;min-height:0;align-items:stretch}
-.rs-settings-sidebar{max-height:100%;overflow-y:auto}
-.rs-settings-body{min-height:0;overflow-y:auto}
-.rs-table{overflow-x:auto}
+.rs-content{flex:1;min-height:0;overflow:hidden}
+.rs-list-page{display:flex;flex-direction:column}
+.rs-list-page>.rs-table,.rs-list-page>.rs-event-table,.rs-list-page>.rs-triage-table{min-height:0}
+.rs-settings-page{height:100%;min-height:0;align-items:stretch;overflow:hidden}
+.rs-settings-sidebar{max-height:100%;flex-shrink:0;overflow-y:auto}
+.rs-settings-body{min-height:0;overflow:auto;scrollbar-gutter:stable}
+.rs-table,.rs-event-table{overflow-x:auto;overflow-y:hidden}
+.rs-settings-body:has(.rs-event-table),.rs-settings-body:has(.rs-table),.rs-settings-body:has(.rs-triage-table){display:flex;flex-direction:column;flex:1}
+.rs-settings-body>.rs-toolbar{flex-shrink:0}
+.rs-pagination{flex-shrink:0}
