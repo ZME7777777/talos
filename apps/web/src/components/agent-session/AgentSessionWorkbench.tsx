@@ -2327,7 +2327,7 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
     <code ref={previewContentRef} dangerouslySetInnerHTML={{ __html: highlightedCode(content, language) }}/>
   </>, [codeLines, content, language, lightweight, markdownPreview]);
   const markdownContent = useMemo(() => markdownPreview
-    ? <article ref={previewContentRef} className="agent-file-markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: WorkspaceMarkdownPre, code: WorkspaceMarkdownCode, a: props => <WorkspaceMarkdownLink {...props} onOpenWorkspaceFile={onOpenWorkspaceFile}/> }}>{content}</ReactMarkdown></article>
+    ? <article ref={previewContentRef} className="agent-file-markdown-preview"><ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} components={{ pre: WorkspaceMarkdownPre, code: WorkspaceMarkdownCode, a: props => <WorkspaceMarkdownLink {...props} onOpenWorkspaceFile={onOpenWorkspaceFile}/> }}>{content}</ReactMarkdown></article>
     : null, [content, markdownPreview, onOpenWorkspaceFile]);
   useEscapeClose(() => setSelectionAction(undefined), Boolean(selectionAction));
   useEffect(() => {

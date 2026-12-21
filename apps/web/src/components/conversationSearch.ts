@@ -8,7 +8,7 @@ import { isMermaidDiagram, normalizeNestedMarkdownFences } from './markdownCodeB
 // which is rendered literally must also remain searchable literally.
 export const CONVERSATION_MARKDOWN_SYNTAX = /(^|\n)\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|```)|[`*_~$]|!?\[[^\]]*\]\([^)]*\)|\||https?:\/\/[^\s<]+/i;
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
+const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).use(remarkMath);
 interface SearchMarkdownNode {
   type: string;
   value?: string;

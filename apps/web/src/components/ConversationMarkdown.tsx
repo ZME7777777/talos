@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import 'katex/dist/katex.min.css';
 import rehypeKatex from 'rehype-katex';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import type { PluggableList } from 'unified';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { deploymentBasePath } from '../deploymentPath';
@@ -214,8 +215,8 @@ export function ConversationMarkdown({ children, reveal = false, onOpenWorkspace
   const markdown = useMemo(() => normalizeNestedMarkdownFences(children), [children]);
   const renderOptions = useMemo(() => ({ onOpenWorkspaceFile, onOpenBrowser, onOpenImage, workspaceImageUrl }), [onOpenWorkspaceFile, onOpenBrowser, onOpenImage, workspaceImageUrl]);
   const remarkPlugins = useMemo(() => preserveLiteralTrailingBackslashContinuations
-    ? [remarkGfm, remarkMath, preserveLiteralTrailingBackslashContinuationsPlugin(markdown)]
-    : [remarkGfm, remarkMath], [markdown, preserveLiteralTrailingBackslashContinuations]);
+    ? ([[remarkGfm, { singleTilde: false }], remarkMath, preserveLiteralTrailingBackslashContinuationsPlugin(markdown)] as PluggableList)
+    : ([[remarkGfm, { singleTilde: false }], remarkMath] as PluggableList), [markdown, preserveLiteralTrailingBackslashContinuations]);
   if (!CONVERSATION_MARKDOWN_SYNTAX.test(markdown)) return <p><ConversationTextReveal reveal={reveal}>{markdown}</ConversationTextReveal></p>;
   return <MarkdownRenderOptionsContext value={renderOptions}>
     <div className={`conversation-markdown${reveal ? ' conversation-text-reveal-block conversation-text-reveal-shimmer' : ''}`}>
