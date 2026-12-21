@@ -88,6 +88,8 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
   const [tab, setTab] = useState('事件池');
   const [settingsTab, setSettingsTab] = useState('通用配置');
   const [issueId, setIssueId] = useState<string>();
+  const [issueWork, setIssueWork] = useState<Array<{ id: string; state: string; last_error_code?: string | null; target_attention_version: number }>>([]);
+  const [recoveringWork, setRecoveringWork] = useState<string>();
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<Record<string, string>>({});
   const filter = filters[spaceId] ?? '全部状态';
@@ -201,6 +203,21 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
     return () => { active = false; window.clearTimeout(timer); };
   }, [spaceId, tab, activeListTab, listState.page, listState.query, listState.sort, listState.order, filter, listCapacity]);
   useEffect(() => {
+    const recordId = issue?.recordId;
+    if (!issueId || !recordId) { setIssueWork([]); return; }
+    let active = true;
+    void api.responseIssueWork(spaceId, recordId).then(page => {
+      if (!active) return;
+      setIssueWork(page.items.map(raw => ({
+        id: String(raw.id),
+        state: String(raw.state),
+        last_error_code: typeof raw.last_error_code === 'string' ? raw.last_error_code : null,
+        target_attention_version: Number(raw.target_attention_version),
+      })));
+    }).catch(() => { if (active) setIssueWork([]); });
+    return () => { active = false; };
+  }, [issueId, issue?.recordId, spaceId]);
+  useEffect(() => {
     if (modal !== 'issue-events' || !eventIssueId) return;
     const selected = space.issues.find(item => item.id === eventIssueId);
     if (!selected?.recordId) return;
@@ -224,10 +241,12 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
   const pageItems = <T,>(items: T[]) => items;
   const listSearch = <label className="rs-search rs-list-search"><Search size={14}/><input aria-label={`搜索${activeListTab}`} placeholder={`搜索${activeListTab}`} value={listState.query} onChange={event => changeList({ query: event.target.value, page: 1 })}/></label>;
   const pager = <div className="rs-pagination" aria-label={`${activeListTab}分页`}><span>共 {listCount} 条</span><button type="button" className="secondary" disabled={listLoading || currentPage <= 1} onClick={() => changeList({ page: currentPage - 1 })}>上一页</button><span>{currentPage} / {Math.max(1, Math.ceil(listCount / listCapacity))}</span><button type="button" className="secondary" disabled={listLoading || currentPage * listCapacity >= listCount} onClick={() => changeList({ page: currentPage + 1 })}>下一页</button></div>;
+  const listPage = listState.page;
   useEffect(() => {
     const last = Math.max(1, Math.ceil(pageTotal / listCapacity));
-    if (listState.page > last) changeList({ page: last });
-  }, [pageTotal, listCapacity, listState.page]);
+    if (listPage <= last) return;
+    setListStates(values => ({ ...values, [listKey]: { ...(values[listKey] ?? { query: '', page: 1 }), page: last } }));
+  }, [pageTotal, listCapacity, listPage, listKey]);
   const apiOrigin = import.meta.env.VITE_API_BASE_URL || `${window.location.origin}${deploymentBasePath}`;
   const callbackUrl = feishuConnection.callback_path ? `${apiOrigin.replace(/\/$/, '')}${feishuConnection.callback_path}` : '';
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 3500); return () => window.clearTimeout(id); }, [toast]);
@@ -244,7 +263,7 @@ export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
     <aside ref={railRef} className="rs-rail"><header><b>事件中心</b><button type="button" className="rs-icon" aria-label="新建事件中心" onClick={() => { setName(''); setModal('space'); }}><Plus size={17}/></button></header><label className="rs-search"><Search size={14}/><input aria-label="搜索事件中心" placeholder="搜索事件中心" value={search} onChange={e => { setSearch(e.target.value); setSpacePage(1); }}/></label><div className="rs-tree">{filteredSpaces.map(s => <button type="button" key={s.id} className={`rs-space-card ${s.id === spaceId ? 'selected' : ''}`} onClick={() => selectSpace(s.id)}><Rss size={20}/><span><b>{s.name}</b></span><ChevronRight size={14}/></button>)}</div><footer><div className="rs-pagination" aria-label="事件空间分页"><button type="button" className="rs-icon" disabled={spacePage === 1} aria-label="上一页空间" onClick={() => setSpacePage(value => value - 1)}><ChevronDown style={{ transform: 'rotate(90deg)' }} size={14}/></button><span>{spacePage} / {Math.max(1, Math.ceil(spaceTotal / spaceCapacity))}</span><button type="button" className="rs-icon" disabled={spacePage * spaceCapacity >= spaceTotal} aria-label="下一页空间" onClick={() => setSpacePage(value => value + 1)}><ChevronRight size={14}/></button></div><button type="button" className="rs-listener-settings" aria-label="事件中心设置" onClick={() => openSettings()}><Settings size={17}/><span>设置</span></button></footer></aside>
 
     <main className="rs-main" aria-busy={listLoading}>{connectionError && <p role="alert" className="rs-regex-error">{connectionError}</p>}<header className="rs-head"><div><Rss size={19}/><h2>{space.name || '事件中心'}</h2><span className={`rs-badge ${space.paused ? 'muted' : 'green'}`}>{space.paused ? '已暂停' : '运行中'}</span></div><div><button type="button" className="secondary" disabled={!space.rowVersion} title={space.paused ? '激活时由服务端校验 Agent 配置' : undefined} onClick={async () => { if (!space.rowVersion) return; try { const value = await api.updateResponseSpace(space.id, { name: space.name, expected_row_version: space.rowVersion, status: space.paused ? 'ACTIVE' : 'PAUSED' }); update({ paused: value.status !== 'ACTIVE', rowVersion: value.row_version }); notify(value.status === 'ACTIVE' ? '事件中心已启用' : '已暂停新的分诊与派发，事件继续接收'); } catch { notify('空间状态更新失败；请先配置并保存分诊与处理 Agent'); } }}>{space.paused ? <Play size={14}/> : <Pause size={14}/>} {space.paused ? '启用自动处理' : '暂停自动处理'}</button></div></header>
-    {issue ? <section className="rs-content"><div className="rs-detail-heading"><button type="button" className="rs-icon" aria-label="返回问题库" onClick={() => setIssueId(undefined)}><ArrowLeft size={16}/></button><div><small>{issue.id} · {issue.service}</small><h3>{issue.title}</h3></div><span className="rs-badge green">{issue.status}</span></div><div className="rs-facts"><span>严重程度 <b>{issue.severity}</b></span><span>证据版本 <b>v{issue.version}</b></span><span>关联事件 <b>{issue.count}</b></span><span><Folder size={14}/> 独立问题工作区</span></div><h4>处理会话</h4>{issue.bindingId ? <button type="button" className="secondary" onClick={() => openBinding(issue.bindingId!)}>打开处理会话</button> : <div className="rs-empty"><Clock3 size={26}/><b>等待调度</b></div>}<h4>关联事件</h4><button type="button" className="secondary" onClick={async () => { if (!issue.recordId) return; try { const result = await api.responseIssueEvents(space.id, issue.recordId); setLinkedIssueEvents(result.items);  setEventIssueId(issue.id); setLinkedQuery(''); setLinkedPage(1); setModal('issue-events'); } catch { notify('无法读取关联事件'); } }}>查看关联事件</button>{issue.recordId && <ResponseIssueEvidence key={`${space.id}:${issue.recordId}`} spaceId={space.id} issueId={issue.recordId}/>}</section>
+    {issue ? <section className="rs-content"><div className="rs-detail-heading"><button type="button" className="rs-icon" aria-label="返回问题库" onClick={() => setIssueId(undefined)}><ArrowLeft size={16}/></button><div><small>{issue.id} · {issue.service}</small><h3>{issue.title}</h3></div><span className="rs-badge green">{issue.status}</span></div><div className="rs-facts"><span>严重程度 <b>{issue.severity}</b></span><span>证据版本 <b>v{issue.version}</b></span><span>关联事件 <b>{issue.count}</b></span><span><Folder size={14}/> 独立问题工作区</span></div><h4>处理会话</h4>{issue.bindingId ? <button type="button" className="secondary" onClick={() => openBinding(issue.bindingId!)}>打开处理会话</button> : <div className="rs-empty"><Clock3 size={26}/><b>等待调度</b></div>}{issueWork.some(work => work.state === 'FAILED' || work.state === 'UNKNOWN') && <div className="rs-work-list">{issueWork.filter(work => work.state === 'FAILED' || work.state === 'UNKNOWN').map(work => <div className="rs-work-row" key={work.id}><span><b>{work.state === 'UNKNOWN' ? '结果未知' : '处理失败'}</b><small>{work.last_error_code || `目标关注版本 v${work.target_attention_version}`}</small></span><button type="button" className="secondary" disabled={!issue.recordId || recoveringWork === work.id} onClick={async () => { if (!issue.recordId) return; setRecoveringWork(work.id); try { await api.recoverResponseIssueWork(space.id, issue.recordId, work.id); const page = await api.responseIssueWork(space.id, issue.recordId); setIssueWork(page.items.map(raw => ({ id: String(raw.id), state: String(raw.state), last_error_code: typeof raw.last_error_code === 'string' ? raw.last_error_code : null, target_attention_version: Number(raw.target_attention_version) }))); notify('已重新提交处理任务'); } catch { notify('任务当前不可重派，请核对提交状态或稍后再试'); } finally { setRecoveringWork(undefined); } }}>{recoveringWork === work.id ? '重派中' : '重派'}</button></div>)}</div>}<h4>关联事件</h4><button type="button" className="secondary" onClick={async () => { if (!issue.recordId) return; try { const result = await api.responseIssueEvents(space.id, issue.recordId); setLinkedIssueEvents(result.items);  setEventIssueId(issue.id); setLinkedQuery(''); setLinkedPage(1); setModal('issue-events'); } catch { notify('无法读取关联事件'); } }}>查看关联事件</button>{issue.recordId && <ResponseIssueEvidence key={`${space.id}:${issue.recordId}`} spaceId={space.id} issueId={issue.recordId}/>}</section>
     : <>{tab !== '设置' && <nav className="rs-tabs" aria-label="空间页面">{['事件池', '分诊记录', '问题库'].map(t => <button type="button" className={(tab === t || (tab === '设置' && settingsTab === t)) ? 'active' : ''} key={t} onClick={() => { setTab(t); }}>{t}{t === '问题库' && <span>{space.issues.length}</span>}</button>)}</nav>}<section className={`rs-content ${tab === '设置' ? 'rs-settings-page' : 'rs-list-page'}`}>
     {tab === '设置' && <aside className="rs-settings-sidebar"><button type="button" className="secondary" onClick={() => setTab('事件池')}><ArrowLeft size={14}/>返回事件池</button>{['通用配置', '分诊 Agent', '处理 Agent', '触发器', '监听机器人'].map(section => <button type="button" key={section} className={settingsTab === section ? 'active' : ''} onClick={() => setSettingsTab(section)}>{section}</button>)}</aside>}
     <div ref={listRef} className="rs-settings-body">

@@ -56,6 +56,148 @@ def prepare_issue_work(db: Session, space_id: str, issue_id: str) -> str | None:
     return work.id
 
 
+RECOVERABLE_STATES = ("FAILED", "UNKNOWN")
+
+
+def recover_work(db: Session, space_id: str, issue_id: str, work_id: str) -> dict:
+    """Re-open one terminal attempt at the same frozen target for explicit recovery.
+
+    Recovery never advances evidence or attention versions, never reuses a
+    revoked grant, and never starts a second active attempt: it returns the
+    existing attempt to PENDING under the issue lock so the normal dispatcher
+    re-delivers it. A superseded attempt (newer evidence already reviewed by a
+    later attempt) is refused instead of being silently resurrected.
+    """
+    from talos.shared.database import now
+    from talos.shared.errors import DomainError
+
+    space = read_space(db, space_id, lock=True)
+    item = issue(db, space_id, issue_id, lock=True)
+    work = db.scalar(
+        select(ResponseIssueWork)
+        .where(
+            ResponseIssueWork.owner_user_id == current_user_id(),
+            ResponseIssueWork.space_id == space_id,
+            ResponseIssueWork.issue_id == issue_id,
+            ResponseIssueWork.id == work_id,
+        )
+        .with_for_update()
+    )
+    if work is None:
+        raise DomainError("RESPONSE_ISSUE_WORK_NOT_FOUND", "问题处理任务不存在", 404)
+    if space.status != "ACTIVE" or item.status not in {"OPEN", "INVESTIGATING", "OBSERVING"}:
+        raise DomainError("RESPONSE_WORK_NOT_RECOVERABLE", "事件中心或问题当前不可处理", 409)
+    if work.state not in RECOVERABLE_STATES:
+        raise DomainError("RESPONSE_WORK_NOT_RECOVERABLE", "只有失败或结果未知的任务可恢复", 409)
+    if work.target_attention_version < item.reviewed_attention_version:
+        raise DomainError("RESPONSE_WORK_SUPERSEDED", "该任务目标已被后续处理覆盖", 409)
+    active = db.scalar(
+        select(ResponseIssueWork.id).where(
+            ResponseIssueWork.owner_user_id == current_user_id(),
+            ResponseIssueWork.space_id == space_id,
+            ResponseIssueWork.issue_id == issue_id,
+            ResponseIssueWork.id != work.id,
+            ResponseIssueWork.state.in_(ACTIVE_STATES),
+        )
+    )
+    if active is not None:
+        raise DomainError("RESPONSE_WORK_ALREADY_ACTIVE", "该问题已有进行中的处理任务", 409)
+    if work.binding_id is not None and work.binding_id != item.primary_binding_id:
+        raise DomainError("RESPONSE_HANDLER_BINDING_MISMATCH", "处理会话身份需要核对", 409)
+    # A prior continuation may have left a delivered or ambiguous ledger
+    # entry. Re-dispatch reads that ledger first and would adopt the old turn
+    # instead of sending a new one, so recovery must refuse until it is
+    # reconciled rather than silently marking the task RUNNING.
+    from talos.modules.agent_sessions.application import message_submissions
+
+    if work.binding_id is not None:
+        try:
+            status = message_submissions.status(
+                db, work.binding_id, f"response-handler-continuation:{work.id}"
+            )
+        except DomainError as exc:
+            if exc.code != "AGENT_MESSAGE_SUBMISSION_NOT_FOUND":
+                raise
+            status = None
+        if status is not None and status.get("phase") not in {"FAILED", "CANCELLED"}:
+            raise DomainError(
+                "RESPONSE_WORK_SUBMISSION_UNRECONCILED",
+                "上次提交结果尚未对账，暂不能重派",
+                409,
+            )
+        if status is not None and status.get("phase") == "CANCELLED":
+            # Re-dispatch raises for a cancelled ledger entry. Remove the
+            # tombstone only after proving no native append happened.
+            if status.get("event_id"):
+                raise DomainError(
+                    "RESPONSE_WORK_SUBMISSION_UNRECONCILED",
+                    "上次提交结果尚未对账，暂不能重派",
+                    409,
+                )
+            from sqlalchemy import delete
+
+            from talos.modules.agent_sessions.infrastructure.models import (
+                AgentMessageSubmission,
+            )
+
+            db.execute(
+                delete(AgentMessageSubmission).where(
+                    AgentMessageSubmission.owner_user_id == current_user_id(),
+                    AgentMessageSubmission.binding_id == work.binding_id,
+                    AgentMessageSubmission.submission_id
+                    == f"response-handler-continuation:{work.id}",
+                    AgentMessageSubmission.phase == "CANCELLED",
+                    AgentMessageSubmission.event_id.is_(None),
+                )
+            )
+    # A terminal attempt's authorization was retired with it. Clear the receipt
+    # so the native turn must call complete_response_work again; the
+    # dispatcher then issues a fresh grant for this same frozen assignment.
+    work.state = "PENDING"
+    work.evaluated_at = None
+    work.last_error_code = None
+    work.updated_at = now()
+    db.flush()
+    return {
+        "work_id": work.id,
+        "state": work.state,
+        "target_attention_version": work.target_attention_version,
+        "binding_id": work.binding_id,
+    }
+
+
+def requeue_recovered_work(db: Session, space_id: str, issue_id: str, work_id: str) -> dict:
+    """Recover one attempt and make its dispatch task runnable again.
+
+    The original delivery record is terminal, so a plain ``enqueue`` would only
+    return it. Move that exact record back to RETRY under its own lock instead
+    of creating a second task for the same attempt.
+    """
+    from datetime import UTC, datetime
+
+    from talos.modules.tasks.infrastructure.models import BackgroundTask
+    from talos.shared.domain.enums import TaskState
+
+    result = recover_work(db, space_id, issue_id, work_id)
+    task = db.scalar(
+        select(BackgroundTask)
+        .where(
+            BackgroundTask.owner_user_id == current_user_id(),
+            BackgroundTask.idempotency_key == f"response-handler:{work_id}",
+        )
+        .with_for_update()
+    )
+    if task is not None and task.state in {TaskState.DEAD, TaskState.SUCCEEDED}:
+        task.state = TaskState.RETRY
+        task.lease_owner = None
+        task.lease_until = None
+        task.attempts = 0
+        task.available_at = datetime.now(UTC)
+        task.last_error = None
+    db.flush()
+    return result
+
+
 def read_work(db: Session, space_id: str, issue_id: str, work_id: str) -> dict:
     """Read a processing assignment without granting access by opaque ID alone."""
     from talos.shared.errors import DomainError

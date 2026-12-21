@@ -79,3 +79,8 @@
 .rs-settings-body:has(.rs-event-table),.rs-settings-body:has(.rs-table),.rs-settings-body:has(.rs-triage-table){display:flex;flex-direction:column;flex:1}
 .rs-settings-body>.rs-toolbar{flex-shrink:0}
 .rs-pagination{flex-shrink:0}
+.rs-work-list{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.rs-work-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid #e3e8e5;border-radius:8px;background:#fbfcfb}
+.rs-work-row>span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rs-work-row b{font-size:13px;color:#3a4640}
+.rs-work-row small{font-size:11px;color:#8a959d;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
