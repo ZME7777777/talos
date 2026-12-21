@@ -86,11 +86,7 @@ def test_finished_handler_accepts_new_grant_without_restarting_old_turn():
     runtime.run.assert_not_called()
 
 
-def test_continuation_with_existing_mcp_registration_never_rotates_unreachable_access():
-    import pytest
-
-    from talos.shared.errors import DomainError
-
+def test_continuation_with_existing_mcp_registration_uses_stable_connection_and_new_grant():
     db = Mock()
     work = SimpleNamespace(
         id="batch",
@@ -110,15 +106,28 @@ def test_continuation_with_existing_mcp_registration_never_rotates_unreachable_a
         runtime_session_id="runtime",
         openhands_conversation_id="native-conversation",
     )
+    published = SimpleNamespace(
+        version=SimpleNamespace(id="frozen-version", digest="frozen-digest"),
+        blob=SimpleNamespace(id="blob", content_hash="hash"),
+    )
     prefix = "talos.modules.response_spaces.application.handler_native_tools."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
-        patch(prefix + "resolve_version") as resolve,
+        patch(prefix + "resolve_version", return_value=published) as resolve,
         patch(prefix + "ensure_platform_mcp") as install,
+        patch(prefix + "encrypt_secret", return_value=b"encrypted"),
+        patch(
+            "talos.modules.response_spaces.application.mcp_connections.prepare",
+            return_value="stable-connection-token",
+        ) as prepare_connection,
     ):
-        with pytest.raises(DomainError) as failure:
-            prepare(db, "batch", binding)
-    assert failure.value.code == "RESPONSE_NATIVE_ACCESS_STALE"
-    resolve.assert_not_called()
+        result = prepare(db, "batch", binding)
+    resolve.assert_called_once_with(db, "frozen-version")
     install.assert_not_called()
-    db.add.assert_not_called()
+    assert result == {"FLOWWEAVE_RESPONSE_HANDLER_ACCESS": "stable-connection-token"}
+    grant = db.add.call_args.args[0]
+    assert grant.capability_version_id == "frozen-version"
+    assert grant.capability_digest == "frozen-digest"
+    assert grant.work_id == "batch"
+    prepare_connection.assert_called_once()
+    assert prepare_connection.call_args.kwargs == {"space_id": "space", "role": "handler"}
