@@ -8,7 +8,16 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import JSON, CheckConstraint, Date, DateTime, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Date,
+    DateTime,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from talos.shared.database import Base, now, uid
@@ -107,6 +116,12 @@ class PersonalAssistantConversation(Base):
     conversation_kind: Mapped[str] = mapped_column(String(20), default="STANDARD")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+    # Stable native MCP connection credential. A running OpenHands MCP client
+    # expands its Authorization header once at initialization, so this value
+    # must never rotate while the conversation lives. Revocation is explicit.
+    mcp_token_digest: Mapped[str | None] = mapped_column(String(64))
+    mcp_encrypted_token: Mapped[bytes | None] = mapped_column(LargeBinary)
+    mcp_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PersonalAssistantSignal(Base):

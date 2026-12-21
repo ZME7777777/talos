@@ -176,7 +176,7 @@ def creation_secrets(db: Session, binding: Any) -> dict[str, str]:
     published = _published(db, frozen.capability_version_id)
     if frozen.digest != published.version.digest:
         raise unavailable()
-    return {SECRET_NAME: memory_access.issue(binding.owner_user_id, binding.id)}
+    return {SECRET_NAME: memory_access.prepare(db, binding)}
 
 
 def ensure(db: Session, workspace: Any, binding: Any, *, allow_install: bool = True) -> bool:
@@ -207,10 +207,13 @@ def ensure(db: Session, workspace: Any, binding: Any, *, allow_install: bool = T
             409,
         )
     _freeze(db, binding, published)
-    token = memory_access.issue(binding.owner_user_id, binding.id)
+    token = memory_access.prepare(db, binding)
     db.commit()
     if configured:
-        runtime.update_conversation_secrets(handle, {SECRET_NAME: token})
+        # The running native MCP client already expanded its Authorization
+        # header. The stable connection credential never changes, so there is
+        # nothing to push; rewriting the Secret Registry cannot reach the client
+        # and would only mask a rotation if one were ever introduced.
         return True
     host_root, runtime_root, marketplace = conversations.history_capability_marketplace_paths(
         db, workspace, binding
