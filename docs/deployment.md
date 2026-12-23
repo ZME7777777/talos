@@ -170,6 +170,12 @@ docker compose --env-file "$CONFIG_DIR/.env" -f "$CONFIG_DIR/docker-compose.yaml
 在 PowerShell 使用 `Get-NetIPAddress -AddressFamily IPv4` 确认 Windows 的局域网 IP，再通过
 `http://<Windows-LAN-IP>:<Web 端口>/` 访问。改变绑定地址、端口或编译期 `VITE_*` 变量前，先备份受保护 Compose 配置并单独验收；不得为暴露 Web 而顺带向局域网开放 PostgreSQL 或其他内部服务。
 
+Web 镜像默认使用 `/talos/`，管理端镜像使用 `/talos/admin/`。根地址和旧的
+`/flowweave/` 页面会跳转到新入口，旧 API、WebSocket 和静态资源请求由 Nginx 内部转发。
+更新后刷新已打开的旧会话页面，确认切换 Tab 后仍在 `/talos/` 下。
+本地 Vite 开发仍可使用根路径。验证带前缀的构建时，使用 `VITE_BASE_PATH=/talos/`
+和空的 `VITE_API_BASE_URL`，运行 Playwright 时设置 `E2E_PREFIX_DEPLOYMENT=1`。
+
 ### Alembic 版本号容量检查
 
 Alembic 默认的 `alembic_version.version_num` 是 `VARCHAR(32)`，而 `0138_admin_resource_cleanup_operations` 的编号为 38 个字符。FR-565 的源码在 0138 开头自动将不足 128 字符的有界 VARCHAR 列扩为 `VARCHAR(128)`，随后才执行原有建表和版本记录；已有更宽 VARCHAR、无界 VARCHAR 或 TEXT 保持不变。扩宽与本次迁移同一事务，失败整体回滚，可直接重跑正式 migration 服务。扩宽锁等待上限为 5 秒，成功后恢复调用方原有 lock_timeout；降级不缩窄元数据列。

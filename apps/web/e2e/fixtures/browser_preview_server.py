@@ -98,11 +98,12 @@ app = FastAPI()
 
 # Simulate an ingress that strips the deployment prefix before reaching the API.
 async def ingress(scope, receive, send):
-    if scope["type"] == "http" and scope["path"].startswith("/flowweave/"):
+    prefix = "/talos"
+    if scope["type"] == "http" and scope["path"].startswith(prefix + "/"):
         scope = {
             **scope,
-            "path": scope["path"][10:],
-            "raw_path": scope["raw_path"][10:],
+            "path": scope["path"][len(prefix) :],
+            "raw_path": scope["raw_path"][len(prefix) :],
         }
         await api(scope, receive, send)
     else:

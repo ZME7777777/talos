@@ -10,7 +10,7 @@ import { deploymentBasePath } from '../deploymentPath';
 
 // Docker declares VITE_API_BASE_URL even when no explicit override is given.
 // Treat that empty value as absent so prefix deployments keep requests under
-// /flowweave instead of accidentally sending them to the host application's
+// /talos instead of accidentally sending them to the host application's
 // root-level /api route.
 const API_BASE = import.meta.env.VITE_API_BASE_URL || deploymentBasePath;
 const ROOT = '/api/v1';

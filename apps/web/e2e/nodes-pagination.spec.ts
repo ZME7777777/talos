@@ -7,23 +7,27 @@ test('prefixed deployment keeps API requests under the application base path whe
     icon_kind: 'TEXT', icon_value: 'PR', row_version: 1, inputs: [], outputs: [], executor: null,
     context_capabilities: [], created_at: '2026-09-02T00:00:00Z', updated_at: '2026-09-02T00:00:00Z',
   };
+  await page.route('**/api/v1/**', route => route.fulfill({ json: [] }));
+  await page.route('**/talos/api/v1/auth/me', route => route.fulfill({
+    json: { id: 'prefix-user', username: 'prefix-user', role: 'USER', can_use_agent_sessions: true },
+  }));
   const requestedPaths: string[] = [];
-  await page.route('**/flowweave/api/v1/node-directories', route => {
+  await page.route('**/talos/api/v1/node-directories', route => {
     requestedPaths.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
-  await page.route('**/flowweave/api/v1/node-assets', route => {
+  await page.route('**/talos/api/v1/node-assets', route => {
     requestedPaths.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([node]) });
   });
 
-  await page.goto('/flowweave/');
-  await page.getByRole('button', { name: '节点中心', exact: true }).click();
+  await page.goto('/talos/');
+  await page.getByRole('button', { name: '节点管理', exact: true }).click();
 
   await expect(page.getByTestId('node-card')).toHaveCount(1);
   expect(requestedPaths).toEqual(expect.arrayContaining([
-    '/flowweave/api/v1/node-directories',
-    '/flowweave/api/v1/node-assets',
+    '/talos/api/v1/node-directories',
+    '/talos/api/v1/node-assets',
   ]));
 });
 

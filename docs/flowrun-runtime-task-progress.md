@@ -95,6 +95,16 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### TALOS-URL 浏览器默认路径 — DONE
+
+依赖已完成的 TALOS-NAME-AUDIT。Web 和管理端的镜像默认路径改为 `/talos/` 和
+`/talos/admin/`。旧页面保留路径和查询参数跳转，旧 API、WebSocket 和资源请求内部转发。
+保留根路径开发模式及既有认证、会话和资源身份。
+
+Web 和管理端 typecheck、构建通过。Chromium 验证会话 Tab 切换、刷新、前缀 API、
+隔离工作区预览和品牌兼容，共 5 项通过，另在构建产物复跑 2 项前缀用例通过。
+隔离工作树 Alembic 唯一 head 保持 0234_personal_memory_connection_credential。
+
 ### TALOS-NAME-AUDIT 产品旧名复查 — DONE
 
 2026-12-23。依赖 TALOS-APPLY、TALOS-POLISH，均已完成。修正内置 MCP 的展示与搜索、

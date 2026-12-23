@@ -171,6 +171,23 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
   return writes;
 }
 
+test('Talos deployment keeps the conversation URL when switching tabs and refreshing', async ({ page }) => {
+  test.skip(process.env.E2E_PREFIX_DEPLOYMENT !== '1', 'requires a /talos/ deployment');
+  await openWorkspace(page);
+  await expect(page).toHaveURL(/\/talos\/agent$/);
+  const conversation = '/talos/agent/conversations/scheduled-conversation';
+  await page.goto(conversation);
+  const agent = page.getByRole('button', { name: 'AI 工作台', exact: true });
+  await expect(agent).toHaveClass(/active/);
+  await page.getByRole('button', { name: '节点管理', exact: true }).click();
+  await expect(page).toHaveURL('/talos/');
+  await agent.click();
+  await expect(page).toHaveURL(conversation);
+  await page.reload();
+  await expect(agent).toHaveClass(/active/);
+  await expect(page).toHaveURL(conversation);
+});
+
 test('returning home from personal assistant clears the retained schedules panel', async ({ page }) => {
   await openWorkspace(page);
 
@@ -4228,10 +4245,10 @@ export default defineConfig({root:${JSON.stringify(scratch)}, plugins:[react()],
     await context.addCookies([{name:'flowweave_session',value:'isolated-browser-preview-test-session',url:origin,sameSite:'Lax'}]);
     await page.route(`**/api/v1/agent-workspaces/schedule-workspace/browser/http/${vitePort}/**`, async route => {
       const url = new URL(route.request().url());
-      url.searchParams.set('deployment_base_path','/flowweave');
-      const response = await context.request.get(origin+'/flowweave'+url.pathname+url.search);
+      url.searchParams.set('deployment_base_path','/talos');
+      const response = await context.request.get(origin+'/talos'+url.pathname+url.search);
       // The test API is a separate local origin; production shares the host.
-      const body = (await response.text()).replaceAll('"/flowweave/api/', `"${origin}/flowweave/api/`);
+      const body = (await response.text()).replaceAll('"/talos/api/', `"${origin}/talos/api/`);
       await route.fulfill({response,body});
     });
     // Fixture requests bypass the product API mocks installed by openWorkspace.
@@ -4257,7 +4274,7 @@ export default defineConfig({root:${JSON.stringify(scratch)}, plugins:[react()],
     expect(await iframe.getAttribute('sandbox')).not.toContain('allow-same-origin');
     expect(await frame.locator('body').evaluate(()=>window.origin)).toBe('null');
     expect(resources.filter(resource=>resource.status>=400)).toEqual([]);
-    expect(resources.every(resource=>resource.path.startsWith('/flowweave/api/v1/agent-workspaces/'))).toBe(true);
+    expect(resources.every(resource=>resource.path.startsWith('/talos/api/v1/agent-workspaces/'))).toBe(true);
     expect(resources.some(resource=>resource.path.endsWith('/@react-refresh')), 'Vite React preamble loads').toBe(true);
     await expect.poll(()=>resources.some(resource=>resource.path.endsWith('/pixel.svg')), {message:'CSS background image loads through the proxy'}).toBe(true);
     await page.screenshot({path:path.join(scratch,'preview.png')});
