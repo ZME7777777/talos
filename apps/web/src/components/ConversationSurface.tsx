@@ -1,3 +1,4 @@
+import { RewriteComposer, type RewriteOptions } from './agent-session/RewriteComposer';
 import { ViewportPopover } from './ViewportPopover';
 import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileImage, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
 import { createContext, Fragment, useState, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
@@ -2401,7 +2402,7 @@ export interface ConversationScrollSnapshot {
   expandedProcesses?: ReadonlySet<string>;
 }
 
-export const ConversationSurface = memo(function ConversationSurface({ events, isGenerating, isPaused = false, isFailed = false, pausing = false, reconnectingAttempt, reconnectingMaxAttempts = 3, emptyResponseRecoveryActive = false, modelRetryStatus, historyPending = false, cachedHistoryMarkerCount = 0, cachedHistoryUserMessages = [], hasCachedOlderHistory = false, onRequestOlderHistory, onRevealHistoryThrough, conversationScope, referenceLocation, searchLocation, initialScrollSnapshot, onScrollSnapshotChange, historyPrepend, onHistoryAnchorCaptured, onHistoryAnchorRestored, requestStartedAt, requestSubmitting = false, rewritePending = false, condensationPending = false, condensationStartedAt, onRewrite, onFork, onQuoteReply, onOpenAttachment, attachmentImageUrl, onOpenWorkspaceReference, onPreviewCandidateFile, onReviewChanges, onOpenSourceLocation, onOpenWorkspaceFile, onOpenBrowser, onOpenImage, workspaceImageUrl, workspaceRoot, onCreateAnnotation, onSidebarQuestion, goalLocateEventId, onLocateAnnotation, conversationName, onOpenConversationReference, taskControl = [], monitoring, connectionState }: {
+export const ConversationSurface = memo(function ConversationSurface({ events, isGenerating, isPaused = false, isFailed = false, pausing = false, reconnectingAttempt, reconnectingMaxAttempts = 3, emptyResponseRecoveryActive = false, modelRetryStatus, historyPending = false, cachedHistoryMarkerCount = 0, cachedHistoryUserMessages = [], hasCachedOlderHistory = false, onRequestOlderHistory, onRevealHistoryThrough, conversationScope, referenceLocation, searchLocation, initialScrollSnapshot, onScrollSnapshotChange, historyPrepend, onHistoryAnchorCaptured, onHistoryAnchorRestored, requestStartedAt, requestSubmitting = false, rewritePending = false, condensationPending = false, condensationStartedAt, rewriteOptions, onFork, onQuoteReply, onOpenAttachment, attachmentImageUrl, onOpenWorkspaceReference, onPreviewCandidateFile, onReviewChanges, onOpenSourceLocation, onOpenWorkspaceFile, onOpenBrowser, onOpenImage, workspaceImageUrl, workspaceRoot, onCreateAnnotation, onSidebarQuestion, goalLocateEventId, onLocateAnnotation, conversationName, onOpenConversationReference, taskControl = [], monitoring, connectionState }: {
   events: OpenHandsConversationEvent[];
   isGenerating: boolean;
   /** Formal native conversation pause state, used only to label unfinished Task actions. */
@@ -2444,7 +2445,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   rewritePending?: boolean;
   condensationPending?: boolean;
   condensationStartedAt?: number;
-  onRewrite?: (eventId: string, content: string) => void;
+  rewriteOptions?: RewriteOptions;
   onFork?: (eventId: string) => void;
   onQuoteReply?: (eventId: string) => void;
   onOpenAttachment?: (attachment: AgentAttachment) => void;
@@ -2514,11 +2515,9 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   const referenceLocationPending = useRef(false);
   const searchLocationPending = useRef(false);
   const previousSearchTarget = useRef<string | undefined>(undefined);
-  const rewriteEditor = useRef<HTMLTextAreaElement>(null);
   const [isAtLatest, setIsAtLatest] = useState(true);
   const [editingEventId, setEditingEventId] = useState<string>();
-  const [editingContent, setEditingContent] = useState('');
-  const [rewriteEditorOverflowing, setRewriteEditorOverflowing] = useState(false);
+  useLayoutEffect(() => setEditingEventId(undefined), [conversationScope]);
   const [copiedEventId, setCopiedEventId] = useState<string>();
   const [userNavigationTarget, setUserNavigationTarget] = useState<{ eventId: string; behavior: ScrollBehavior; located?: boolean }>();
   const [condensationElapsed, setCondensationElapsed] = useState(0);
@@ -2529,42 +2528,6 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   const [highlightedReference, setHighlightedReference] = useState<ConversationTextHighlight>();
   const [referenceHighlightRects, setReferenceHighlightRects] = useState<ConversationHighlightRect[]>([]);
   const [searchHighlightRects, setSearchHighlightRects] = useState<Array<ConversationHighlightRect & { active: boolean; eventId: string; matchIndex: number }>>([]);
-  const keepRewriteEditorVisible = useCallback(() => {
-    const editor = rewriteEditor.current;
-    const viewport = surface.current;
-    if (!editor || !viewport) return;
-    const form = editor.closest<HTMLElement>('.conversation-message-edit');
-    if (!form) return;
-    const viewportBounds = viewport.getBoundingClientRect();
-    const formBounds = form.getBoundingClientRect();
-    const bottomOverflow = formBounds.bottom - (viewportBounds.bottom - 8);
-    const topOverflow = viewportBounds.top + 8 - formBounds.top;
-    if (bottomOverflow > 0) viewport.scrollTop += bottomOverflow;
-    else if (topOverflow > 0) viewport.scrollTop -= topOverflow;
-  }, []);
-  useLayoutEffect(() => {
-    if (!editingEventId) return;
-    const editor = rewriteEditor.current;
-    if (!editor) return;
-    followLatest.current = false;
-    userScrolledAway.current = true;
-    editor.focus({ preventScroll: true });
-    editor.setSelectionRange(editor.value.length, editor.value.length);
-  }, [editingEventId]);
-  useLayoutEffect(() => {
-    if (!editingEventId) return;
-    const editor = rewriteEditor.current;
-    if (!editor) return;
-    editor.style.height = 'auto';
-    const overflowing = editor.scrollHeight > 240;
-    editor.style.height = `${Math.min(editor.scrollHeight, 240)}px`;
-    if (!overflowing && editor.scrollTop !== 0) editor.scrollTop = 0;
-    setRewriteEditorOverflowing(overflowing);
-    keepRewriteEditorVisible();
-    const frame = window.requestAnimationFrame(keepRewriteEditorVisible);
-    return () => window.cancelAnimationFrame(frame);
-  }, [editingContent, editingEventId, keepRewriteEditorVisible]);
-
   // Pausing a tool makes OpenHands emit one synthetic AgentErrorEvent. Keep
   // it as a formal process boundary, but itemsFor() suppresses its redundant
   // error row from the transcript.
@@ -3446,20 +3409,17 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   ? message.event.payload._flowweave_delivery_status
                   : undefined;
             return <Fragment key={turn.renderKey}>
-              <div className={`conversation-user-message${isContinuation ? ' continuation' : ''}`}>{message.event.payload.model_change && <ModelChangeDivider change={message.event.payload.model_change} timestamp={message.event.payload.timestamp}/>}{editingEventId === message.event.id
-                ? <form className="conversation-message-edit" onSubmit={event => { event.preventDefault(); if (editingContent.trim()) onRewrite?.(message.event.id, editingContent); }}><textarea ref={rewriteEditor} data-overflowing={rewriteEditorOverflowing || undefined} aria-label="编辑已发送消息" value={editingContent} disabled={rewritePending} onChange={event => setEditingContent(event.target.value)} onKeyDown={event => {
-
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                  if (event.key === 'Escape') {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setEditingEventId(undefined);
-                    return;
-                  }
-                  if (event.key !== 'Enter' || event.shiftKey) return;
-                  event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
-                }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
+              <div className={`conversation-user-message${isContinuation ? ' continuation' : ''}`}>{message.event.payload.model_change && <ModelChangeDivider change={message.event.payload.model_change} timestamp={message.event.payload.timestamp}/>}{editingEventId === message.event.id && rewriteOptions
+                ? <RewriteComposer key={message.event.id} bindingId={conversationScope} options={rewriteOptions}
+                    initial={{
+                      eventId: message.event.id, content: message.content, attachments: eventAttachments(message.event),
+                      references: message.event.payload.conversation_references ?? [],
+                      workspaceReferences: message.event.payload.workspace_references ?? [],
+                      annotations: eventAnnotations(message.event),
+                    }}
+                    busy={rewritePending} onCancel={() => setEditingEventId(undefined)}
+                    onPreview={onOpenAttachment} onPreviewWorkspace={onOpenWorkspaceReference}
+                    onOpenReference={onOpenConversationReference ?? setViewingReference} onLocate={locateAnnotation}/>
                 : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
                   // Platform facts show chips only, not the text summary.
                   if (message.kind === 'platform-facts') return null;
@@ -3471,7 +3431,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                     {message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>}
                   </>;
                   return <dl className="conversation-answered-list">{pairs.map((pair, pairIndex) => <div key={pairIndex}><dt title={pair.question}>{pair.question}</dt><dd>{pair.answer}</dd></div>)}</dl>;
-                })()}<footer className="conversation-message-meta user">{messageDeliveryStatus && <small className="conversation-message-delivery-status" role="status">{messageDeliveryStatus}</small>}{messageTimestamp && <time dateTime={typeof message.event.payload.timestamp === 'string' ? message.event.payload.timestamp : undefined}>{messageTimestamp}</time>}<div className={`conversation-message-actions${onRewrite ? ' can-rewrite' : ''}`}><button type="button" className="conversation-message-copy" aria-label={copiedEventId === message.event.id ? '消息已复制' : '复制消息'} title={copiedEventId === message.event.id ? '已复制' : '复制消息'} onClick={() => copyUserMessage(message.event.id, message.content)}>{copiedEventId === message.event.id ? <Check size={13}/> : <Copy size={13}/>}</button>{onRewrite && <button type="button" className="conversation-message-rewrite" aria-label="编辑并重新思考" title="编辑并重新思考" onClick={() => { setEditingEventId(message.event.id); setEditingContent(message.content); }}><Pencil size={13}/></button>}</div></footer></article>}</div>
+                })()}<footer className="conversation-message-meta user">{messageDeliveryStatus && <small className="conversation-message-delivery-status" role="status">{messageDeliveryStatus}</small>}{messageTimestamp && <time dateTime={typeof message.event.payload.timestamp === 'string' ? message.event.payload.timestamp : undefined}>{messageTimestamp}</time>}<div className={`conversation-message-actions${rewriteOptions ? ' can-rewrite' : ''}`}><button type="button" className="conversation-message-copy" aria-label={copiedEventId === message.event.id ? '消息已复制' : '复制消息'} title={copiedEventId === message.event.id ? '已复制' : '复制消息'} onClick={() => copyUserMessage(message.event.id, message.content)}>{copiedEventId === message.event.id ? <Check size={13}/> : <Copy size={13}/>}</button>{rewriteOptions && <button type="button" className="conversation-message-rewrite" aria-label="编辑并重新思考" title="编辑并重新思考" onClick={() => { stopFollowingLatest(); setEditingEventId(message.event.id); }}><Pencil size={13}/></button>}</div></footer></article>}</div>
             </Fragment>;
           })}
           {goal && goal.process.length > 0 && (() => {

@@ -2762,14 +2762,9 @@ def bootstrap_conversation(
             "新会话首条消息只能引用已授权的来源会话",
             422,
         )
-    if (
-        not message_text
-        and not attachments
-        and not references
-        and not workspace_references
-        and not annotations
-    ):
-        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
+    validate_message_content(
+        message_text, attachments, references, workspace_references, annotations
+    )
     normalized_workspace_references = _validated_workspace_references(workspace_references)
     workspace = _workspace(db, workspace_id)
     binding, command = _bootstrap_command(db, workspace.id, idempotency_key)
@@ -3701,14 +3696,7 @@ def prepare_running_message(
 ) -> PreparedRunningMessage:
     """Finish local authorization before a possible long native append."""
 
-    if (
-        not content.strip()
-        and not attachments
-        and not references
-        and not workspace_references
-        and not annotations
-    ):
-        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
+    validate_message_content(content, attachments, references, workspace_references, annotations)
     workspace = _workspace(db, workspace_id)
     binding = _binding(db, workspace_id, binding_id)
     handle = _handle(db, workspace, binding)
@@ -3914,14 +3902,7 @@ def message(
     annotations: tuple[dict[str, Any], ...] = (),
     answered_question: str | None = None,
 ) -> dict[str, Any]:
-    if (
-        not content.strip()
-        and not attachments
-        and not references
-        and not workspace_references
-        and not annotations
-    ):
-        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
+    validate_message_content(content, attachments, references, workspace_references, annotations)
     workspace = _workspace(db, workspace_id)
     # A native OpenHands send may wait for the current Agent step.  Never
     # retain a binding row lock across that I/O: a second user event is a
@@ -4140,6 +4121,23 @@ def _legacy_message_attachments(content: str) -> tuple[str, tuple[str, ...]]:
     if not paths:
         return content, ()
     return content[: matched.start()].strip(), paths
+
+
+def validate_message_content(
+    content: str,
+    attachments: tuple[dict[str, str | int], ...],
+    references: tuple[dict[str, Any], ...],
+    workspace_references: tuple[dict[str, Any], ...],
+    annotations: tuple[dict[str, Any], ...],
+) -> None:
+    if (
+        not content.strip()
+        and not attachments
+        and not references
+        and not workspace_references
+        and not annotations
+    ):
+        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
 
 
 def _message_payload(
@@ -5939,8 +5937,7 @@ def rewrite_message(
     workspace_references: tuple[dict[str, str], ...] = (),
     annotations: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
-    if not content.strip():
-        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
+    validate_message_content(content, attachments, references, workspace_references, annotations)
     workspace = _workspace(db, workspace_id)
     binding = _binding(db, workspace_id, binding_id, lock=True)
     handle = _handle(db, workspace, binding)
@@ -5966,7 +5963,6 @@ def rewrite_message(
         binding_id=binding.id,
     )
     _ensure_history_references(db, workspace, binding, resolved_references)
-    runtime.navigate(handle, parent_id)
     prompt, image_urls = _message_payload(
         content.strip(),
         attachments,
@@ -5974,6 +5970,7 @@ def rewrite_message(
         resolved_workspace_references,
         annotations,
     )
+    runtime.navigate(handle, parent_id)
     try:
         result = runtime.send_message(handle, prompt, image_urls)
     except DomainError as exc:

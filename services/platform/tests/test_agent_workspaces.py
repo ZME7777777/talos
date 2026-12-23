@@ -6969,7 +6969,7 @@ def test_agent_workspace_rewrites_only_the_active_branch_last_user_message(
         def send_message(self, handle, content, image_urls=()):
             del image_urls
             self.calls.append(("send", content))
-            return super().send_message(handle, content)
+            return RuntimeResult(status="RUNNING", cursor="user-event")
 
     monkeypatch.setattr(
         conversations,
@@ -6982,7 +6982,12 @@ def test_agent_workspace_rewrites_only_the_active_branch_last_user_message(
         ),
     )
     runtime = RewriteRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(TALOS_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         workspace = _ready_workspace_for_conversation(db)
         created = conversations.create_conversation(
             db, workspace.id, None, workspace.default_model_provider_id, "create-key"
@@ -6994,9 +6999,44 @@ def test_agent_workspace_rewrites_only_the_active_branch_last_user_message(
         assert result["event_id"] == "user-event"
         assert runtime.calls == [("navigate", "root-event"), ("send", "after")]
 
+        annotation = {
+            "id": "quote-1",
+            "anchor_kind": "CONVERSATION_TEXT",
+            "anchor": {"event_id": "root-event", "quote": "引用原文"},
+            "comment": "只保留这条评论",
+        }
+        conversations.rewrite_message(
+            db, workspace.id, created["id"], "user-event", "", annotations=(annotation,)
+        )
+        assert runtime.calls[-2] == ("navigate", "root-event")
+        prompt = runtime.calls[-1][1]
+        assert prompt
+        payload = json.loads(prompt.rpartition(conversations._MESSAGE_CONTEXT_V5_MARKER)[2])
+        assert payload["current_user_request"] == {"content": ""}
+        assert payload["collaboration_annotations"] == [annotation]
+        with pytest.raises(DomainError) as empty:
+            conversations.rewrite_message(db, workspace.id, created["id"], "user-event", "  ")
+        assert empty.value.code == "AGENT_MESSAGE_EMPTY"
+        assert len(runtime.calls) == 4
 
+        conversations.rewrite_message(
+            db,
+            workspace.id,
+            created["id"],
+            "user-event",
+            "",
+            references=({"source_binding_id": created["id"], "source_event_id": "user-event"},),
+        )
+        prompt = runtime.calls[-1][1]
+        assert prompt
+        payload = json.loads(prompt.rpartition(conversations._MESSAGE_CONTEXT_V5_MARKER)[2])
+        assert payload["reference_materials"][0]["content"] == "before"
+        assert payload["current_user_request"] == {"content": ""}
+
+
+@pytest.mark.parametrize("content", ["after", ""])
 def test_agent_workspace_rewrite_preserves_own_root_attachment_after_pause(
-    settings, db_session_factory, monkeypatch
+    settings, db_session_factory, monkeypatch, content
 ):
     """A first-turn draft attachment remains valid after rethink in a subdirectory."""
 
@@ -7029,24 +7069,28 @@ def test_agent_workspace_rewrite_preserves_own_root_attachment_after_pause(
         ),
     )
     runtime = RewriteRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(TALOS_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         workspace = _ready_workspace_for_conversation(db)
         created = conversations.create_conversation(
             db, workspace.id, None, workspace.default_model_provider_id, "rewrite-root-attachment"
         )
         binding = db.get(AgentConversationBinding, created["id"])
         assert binding is not None
-        binding.working_directory = "/runtime/workspace/project/scoped"
-        attachment_path = (
-            f"/runtime/workspace/project/uploads/{binding.id}-{uuid4().hex}--image.png"
-        )
+        root = user_runtime_project_root(workspace.id)
+        binding.working_directory = f"{root}/scoped"
+        attachment_path = f"{root}/uploads/{binding.id}-{uuid4().hex}--image.png"
 
         result = conversations.rewrite_message(
             db,
             workspace.id,
             binding.id,
             "first-user",
-            "after",
+            content,
             attachments=(
                 {
                     "path": attachment_path,
@@ -7061,7 +7105,7 @@ def test_agent_workspace_rewrite_preserves_own_root_attachment_after_pause(
     assert result["accepted"] is True
     prompt, image_urls = runtime.sent
     payload = json.loads(prompt.rpartition(conversations._MESSAGE_CONTEXT_V5_MARKER)[2])
-    assert payload["current_user_request"] == {"content": "after"}
+    assert payload["current_user_request"] == {"content": content}
     assert payload["attachment_aliases"] == [
         {"alias": "@附件1", "filename": "image.png", "path": attachment_path}
     ]
@@ -7138,7 +7182,12 @@ def test_agent_workspace_rewrite_uses_the_formal_head_not_event_window_order(
         ),
     )
     runtime = RewriteRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(TALOS_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         workspace = _ready_workspace_for_conversation(db)
         created = conversations.create_conversation(
             db, workspace.id, None, workspace.default_model_provider_id, "create-key"
@@ -7189,7 +7238,12 @@ def test_agent_workspace_rewrite_reads_old_user_event_by_native_id(
         ),
     )
     runtime = RewriteRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(TALOS_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         workspace = _ready_workspace_for_conversation(db)
         created = conversations.create_conversation(
             db, workspace.id, None, workspace.default_model_provider_id, "create-key"

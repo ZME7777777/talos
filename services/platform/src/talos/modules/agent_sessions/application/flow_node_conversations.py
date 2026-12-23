@@ -64,6 +64,7 @@ from talos.modules.agent_sessions.application.conversations import (
     record_message_attachments,
     resolve_conversation_references,
     validate_attachment_owners,
+    validate_message_content,
     validated_user_message_event,
     validated_workspace_references,
 )
@@ -3235,14 +3236,7 @@ def prepare_running_node_message(
 ) -> PreparedRunningNodeMessage:
     """Commit FlowNode authorization before a potentially long native append."""
 
-    if (
-        not content.strip()
-        and not attachments
-        and not references
-        and not workspace_references
-        and not annotations
-    ):
-        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
+    validate_message_content(content, attachments, references, workspace_references, annotations)
     _assert_node_session_writable(
         db, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id
     )
@@ -3419,14 +3413,7 @@ def send_node_message(
 ) -> dict[str, Any]:
     """Send the same attachment-aware native message as the outer workbench."""
 
-    if (
-        not content.strip()
-        and not attachments
-        and not references
-        and not workspace_references
-        and not annotations
-    ):
-        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
+    validate_message_content(content, attachments, references, workspace_references, annotations)
     _assert_node_session_writable(
         db, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id
     )
@@ -4200,8 +4187,7 @@ def rerun_node_message(
     workspace_references: tuple[dict[str, str], ...] = (),
     annotations: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
-    if not content.strip():
-        raise DomainError("AGENT_MESSAGE_EMPTY", "消息不能为空", 422)
+    validate_message_content(content, attachments, references, workspace_references, annotations)
     _assert_node_session_writable(
         db, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id
     )
@@ -4232,7 +4218,6 @@ def rerun_node_message(
         validated_workspace_references(workspace_references),
         binding_id=binding.id,
     )
-    runtime.navigate(handle, parent_id)
     prompt, image_urls = message_payload(
         content.strip(),
         attachments,
@@ -4240,6 +4225,7 @@ def rerun_node_message(
         resolved_workspace_references,
         annotations,
     )
+    runtime.navigate(handle, parent_id)
     result = runtime.send_message(handle, prompt, image_urls)
     _observe_task_watchdogs_after_send(db, binding, handle)
     if result.cursor:

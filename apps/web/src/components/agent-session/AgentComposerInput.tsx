@@ -1,3 +1,4 @@
+import { ViewportPopover } from '../ViewportPopover';
 import { ChevronRight, Boxes } from 'lucide-react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { CONVERSATION_REFERENCE_TRANSFER_TYPE, WORKSPACE_FILE_TRANSFER_TYPE, transferredConversationReference, transferredFiles, transferredWorkspacePaths, type ComposerHandle } from './agentComposerInputUtils';
@@ -30,14 +31,15 @@ function isImeComposition(event: ReactKeyboardEvent<HTMLTextAreaElement>): boole
 
 export const AgentComposerInput = forwardRef<ComposerHandle, {
   ariaLabel?: string;
+  inline?: boolean;
   initialDraft: string;
   scope?: string;
   suggestions: ComposerSuggestion[];
   disabled: boolean;
   placeholder: string;
   onDraftChange: (scope: string | undefined, value: string) => void;
-  onContentPresenceChange: (hasContent: boolean) => void;
-  onDraftPersist: (scope: string | undefined) => void;
+  onContentPresenceChange?: (hasContent: boolean) => void;
+  onDraftPersist?: (scope: string | undefined) => void;
   onPaste: (event: ReactClipboardEvent<HTMLTextAreaElement>) => void;
   onDropFiles?: (files: File[]) => void;
   onDropWorkspaceFiles?: (paths: string[]) => void;
@@ -48,7 +50,7 @@ export const AgentComposerInput = forwardRef<ComposerHandle, {
   onNativeAction?: (action: NativeComposerAction) => void;
   onWorkspaceReferenceSelected?: () => void;
 }>(function AgentComposerInput({
-  ariaLabel = '发送 Agent 消息', initialDraft, scope, suggestions, disabled, placeholder, onDraftChange, onContentPresenceChange, onDraftPersist, onPaste, onDropFiles, onDropWorkspaceFiles, onDropConversationReference, onSubmit, onDirectSubmit, onManageCapabilities, onNativeAction, onWorkspaceReferenceSelected,
+  inline, ariaLabel = '发送 Agent 消息', initialDraft, scope, suggestions, disabled, placeholder, onDraftChange, onContentPresenceChange, onDraftPersist, onPaste, onDropFiles, onDropWorkspaceFiles, onDropConversationReference, onSubmit, onDirectSubmit, onManageCapabilities, onNativeAction, onWorkspaceReferenceSelected,
 }, ref) {
   const input = useRef<HTMLTextAreaElement>(null);
   const dragDepth = useRef(0);
@@ -95,15 +97,15 @@ export const AgentComposerInput = forwardRef<ComposerHandle, {
     setSelectionStart(initialDraft.length);
   }, [initialDraft, replaceDraft, scope]);
   const hasText = Boolean(draft.trim());
-  useEffect(() => { onContentPresenceChange(hasText); }, [hasText, onContentPresenceChange]);
+  useEffect(() => { onContentPresenceChange?.(hasText); }, [hasText, onContentPresenceChange]);
   useEffect(() => { persistDraftRef.current = onDraftPersist; }, [onDraftPersist]);
   useEffect(() => {
     const scopeForPersist = scope;
-    const timer = window.setTimeout(() => persistDraftRef.current(scopeForPersist), COMPOSER_DRAFT_PERSIST_DELAY_MS);
+    const timer = window.setTimeout(() => persistDraftRef.current?.(scopeForPersist), COMPOSER_DRAFT_PERSIST_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [draft, scope]);
   useEffect(() => {
-    const persist = () => persistDraftRef.current(scope);
+    const persist = () => persistDraftRef.current?.(scope);
     window.addEventListener('pagehide', persist);
     window.addEventListener('beforeunload', persist);
     return () => {
@@ -119,7 +121,7 @@ export const AgentComposerInput = forwardRef<ComposerHandle, {
     const verticalPadding = Number.parseFloat(styles.paddingTop) + Number.parseFloat(styles.paddingBottom);
     const horizontalPadding = Number.parseFloat(styles.paddingLeft) + Number.parseFloat(styles.paddingRight);
     const minHeight = Math.max(Number.parseFloat(styles.minHeight), lineHeight + verticalPadding);
-    const maxHeight = lineHeight * 10 + verticalPadding;
+    const maxHeight = Math.min(Number.parseFloat(styles.maxHeight) || Infinity, lineHeight * 10 + verticalPadding);
     const measurement = document.createElement('div');
     // A div drops its trailing empty line; the textarea still needs room for its caret.
     measurement.textContent = `${textarea.value}\u200b`;
@@ -167,6 +169,7 @@ export const AgentComposerInput = forwardRef<ComposerHandle, {
     if (!trigger) return [];
     const needle = trigger.query.toLocaleLowerCase();
     if (trigger.sigil === '@') {
+      if (!onWorkspaceReferenceSelected) return [];
       const reference: ComposerSuggestion = {
         id: 'reference:workspace-files',
         kind: 'REFERENCE',
@@ -215,6 +218,8 @@ export const AgentComposerInput = forwardRef<ComposerHandle, {
   const acceptsAttachmentDrag = (event: ReactDragEvent<HTMLElement>) => (Boolean(onDropFiles) && acceptsFileDrag(event)) || (Boolean(onDropWorkspaceFiles) && acceptsWorkspaceFileDrag(event)) || (Boolean(onDropConversationReference) && acceptsConversationReferenceDrag(event));
   const [dragKind, setDragKind] = useState<'attachment' | 'conversation'>('attachment');
   const clearFileDrag = () => { dragDepth.current = 0; setFileDragActive(false); setDragKind('attachment'); };
+  const menuId = inline ? `agent-rewrite-capabilities-${scope}` : 'agent-composer-capabilities';
+  const menu = hasMenu && <div id={menuId} className="agent-composer-capability-menu" role="listbox" aria-label={trigger!.sigil === '$' ? '选择技能' : trigger!.sigil === '@' ? '选择引用类型' : hasNativeSuggestions ? '选择 OpenHands 原生能力、命令或 MCP' : '选择命令或 MCP'}>{hasSuggestions ? <>{visible.map((item, index) => <div className="agent-composer-capability-option" key={item.id}>{trigger!.sigil === '@' && index === 0 && <div className="agent-composer-capability-section">引用类型</div>}{trigger!.sigil === '/' && item.kind === 'NATIVE' && (index === 0 || visible[index - 1]?.kind !== 'NATIVE') && <div className="agent-composer-capability-section">OpenHands 原生能力</div>}{trigger!.sigil === '/' && item.kind !== 'NATIVE' && (index === 0 || visible[index - 1]?.kind === 'NATIVE') && <div className="agent-composer-capability-section">MCP 与命令</div>}<button type="button" role="option" aria-selected={index === activeIndex} aria-disabled={item.available === false || undefined} disabled={item.available === false} className={`${index === activeIndex ? 'active' : ''}${item.available === false ? ' unavailable' : ''}`} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActiveIndex(index)} onClick={() => select(item)}><code>{item.token}</code><span><b>{item.label}</b><small>{item.detail}</small></span><em>{item.kind === 'SKILL' ? '技能' : item.kind === 'COMMAND' ? '命令' : item.kind === 'NATIVE' ? '原生' : item.kind === 'REFERENCE' ? '引用' : 'MCP'}</em></button></div>)}</> : <div className="agent-composer-capability-empty"><span><b>{trigger!.sigil === '@' ? '当前没有匹配的引用类型' : !suggestions.length ? trigger!.sigil === '$' ? '当前会话还没有加载 Skill' : '当前会话还没有加载命令或 MCP' : '当前会话没有匹配的能力'}</b><small>{trigger!.sigil === '@' ? '调整输入关键词以筛选引用类型。' : !suggestions.length ? `先为此会话加载能力，随后可在这里用 ${trigger!.sigil} 选择并插入。` : '调整输入关键词，或前往会话配置。'}</small></span></div>}{showCapabilityManager && <button type="button" className="agent-composer-capability-manage" aria-label="会话配置" onMouseDown={event => event.preventDefault()} onClick={onManageCapabilities}><Boxes size={16}/><b>会话配置</b><ChevronRight size={16}/></button>}</div>;
   return <div className={`agent-composer-input${fileDragActive ? ' file-drag-active' : ''}`} onDragEnter={event => {
     if (disabled || !acceptsAttachmentDrag(event)) return;
     event.preventDefault();
@@ -240,7 +245,7 @@ export const AgentComposerInput = forwardRef<ComposerHandle, {
     if (workspacePaths.length) onDropWorkspaceFiles?.(workspacePaths);
     if (files.length) onDropFiles?.(files);
   }}>
-    <textarea ref={input} data-overflowing={inputOverflowing || undefined} aria-label={ariaLabel} aria-autocomplete="list" aria-controls={hasMenu ? 'agent-composer-capabilities' : undefined} aria-expanded={hasMenu} value={draft} maxLength={200_000} placeholder={placeholder} disabled={disabled} onChange={event => { setSelectionStart(event.target.selectionStart); updateDraft(event.target.value); }} onSelect={event => setSelectionStart(event.currentTarget.selectionStart)} onPaste={onPaste} onKeyDown={event => {
+    <textarea ref={input} data-overflowing={inputOverflowing || undefined} aria-label={ariaLabel} aria-autocomplete="list" aria-controls={hasMenu ? menuId : undefined} aria-expanded={hasMenu} value={draft} maxLength={200_000} placeholder={placeholder} disabled={disabled} onChange={event => { setSelectionStart(event.target.selectionStart); updateDraft(event.target.value); }} onSelect={event => setSelectionStart(event.currentTarget.selectionStart)} onPaste={onPaste} onKeyDown={event => {
       if (isImeComposition(event)) return;
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.altKey) && !event.shiftKey) { event.preventDefault(); onDirectSubmit?.(draftRef.current); return; }
       if (hasMenu && event.key === 'Escape') { event.preventDefault(); updateDraft(`${draft.slice(0, trigger!.start)}${draft.slice(trigger!.end)}`); setSelectionStart(trigger!.start); return; }
@@ -255,6 +260,6 @@ export const AgentComposerInput = forwardRef<ComposerHandle, {
       if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); onSubmit(draftRef.current); }
     }}/>
     {fileDragActive && <div className="agent-composer-file-drop" aria-live="polite">{dragKind === 'conversation' ? '松开以添加会话' : '松开以添加附件'}</div>}
-    {hasMenu && <div id="agent-composer-capabilities" className="agent-composer-capability-menu" role="listbox" aria-label={trigger!.sigil === '$' ? '选择技能' : trigger!.sigil === '@' ? '选择引用类型' : hasNativeSuggestions ? '选择 OpenHands 原生能力、命令或 MCP' : '选择命令或 MCP'}>{hasSuggestions ? <>{visible.map((item, index) => <div className="agent-composer-capability-option" key={item.id}>{trigger!.sigil === '@' && index === 0 && <div className="agent-composer-capability-section">引用类型</div>}{trigger!.sigil === '/' && item.kind === 'NATIVE' && (index === 0 || visible[index - 1]?.kind !== 'NATIVE') && <div className="agent-composer-capability-section">OpenHands 原生能力</div>}{trigger!.sigil === '/' && item.kind !== 'NATIVE' && (index === 0 || visible[index - 1]?.kind === 'NATIVE') && <div className="agent-composer-capability-section">MCP 与命令</div>}<button type="button" role="option" aria-selected={index === activeIndex} aria-disabled={item.available === false || undefined} disabled={item.available === false} className={`${index === activeIndex ? 'active' : ''}${item.available === false ? ' unavailable' : ''}`} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActiveIndex(index)} onClick={() => select(item)}><code>{item.token}</code><span><b>{item.label}</b><small>{item.detail}</small></span><em>{item.kind === 'SKILL' ? '技能' : item.kind === 'COMMAND' ? '命令' : item.kind === 'NATIVE' ? '原生' : item.kind === 'REFERENCE' ? '引用' : 'MCP'}</em></button></div>)}</> : <div className="agent-composer-capability-empty"><span><b>{trigger!.sigil === '@' ? '当前没有匹配的引用类型' : !suggestions.length ? trigger!.sigil === '$' ? '当前会话还没有加载 Skill' : '当前会话还没有加载命令或 MCP' : '当前会话没有匹配的能力'}</b><small>{trigger!.sigil === '@' ? '调整输入关键词以筛选引用类型。' : !suggestions.length ? `先为此会话加载能力，随后可在这里用 ${trigger!.sigil} 选择并插入。` : '调整输入关键词，或前往会话配置。'}</small></span></div>}{showCapabilityManager && <button type="button" className="agent-composer-capability-manage" aria-label="会话配置" onMouseDown={event => event.preventDefault()} onClick={onManageCapabilities}><Boxes size={16}/><b>会话配置</b><ChevronRight size={16}/></button>}</div>}
+    {inline && menu ? <ViewportPopover className="rewrite-suggestions" anchor={() => input.current} matchAnchorWidth placement="top">{menu}</ViewportPopover> : menu}
   </div>;
 });

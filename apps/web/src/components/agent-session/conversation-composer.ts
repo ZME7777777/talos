@@ -1,4 +1,4 @@
-import type { AgentSessionCapability, CapabilityAsset, ModelProvider } from '../../types';
+import type { AgentWorkspaceReference, AgentConversationAnnotation, AgentSessionCapability, CapabilityAsset, ModelProvider } from '../../types';
 import type { ComposerSuggestion } from './AgentComposerInput';
 
 export function defaultConversationModel(
@@ -101,4 +101,19 @@ export function conversationComposerSuggestions(
       return true;
     });
   });
+}
+
+type FileSelection = NonNullable<AgentWorkspaceReference['selection']>;
+
+export function annotationFileSelection(annotation: AgentConversationAnnotation): { path: string; selection: FileSelection } | undefined {
+  if (annotation.anchor_kind !== 'WORKSPACE_FILE_RANGE') return undefined;
+  const { path, selection } = annotation.anchor;
+  if (typeof path !== 'string' || !selection || typeof selection !== 'object') return undefined;
+  const value = selection as Record<string, unknown>;
+  if (!['start_line', 'start_column', 'end_line', 'end_column'].every(name => typeof value[name] === 'number')) return undefined;
+  return { path, selection: value as FileSelection };
+}
+
+export function workspaceReferenceKey(reference: AgentWorkspaceReference): string {
+  return `${reference.path}:${JSON.stringify(reference.selection ?? {})}`;
 }

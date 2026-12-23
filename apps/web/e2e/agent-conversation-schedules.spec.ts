@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { CaseBasics, CaseSessionConfig, CaseStage, OpenHandsConversationEvent } from '../src/types';
+import { CONVERSATION_REFERENCE_TRANSFER_TYPE } from '../src/components/agent-session/agentComposerInputUtils';
 import { orderOpenHandsConversationEvents } from '../src/components/conversationEvents';
 
 import { exerciseTerminalSelection, prepareTerminalClipboard, terminalSelectionOutput } from './terminalSelection';
@@ -5807,6 +5808,122 @@ test('flow action popover escapes a clipped list and keeps selection and actions
   await menu.getByRole('button', { name: '进入编排', exact: true }).click();
   await expect(page.getByRole('button', { name: '保存编排', exact: true })).toBeVisible();
   await expect(menu).toHaveCount(0);
+});
+
+test('rethink accepts a single quote without text and isolates the unsent draft', async ({ page }) => {
+  const annotation = {
+    id: 'note', anchor_kind: 'CONVERSATION_TEXT', comment: '原评论',
+    anchor: { source_binding_id: 'scheduled-conversation', event_id: 'answer', quote: '供引用的回答', compact_start: 0 },
+  };
+  await openWorkspace(page, [
+    { id: 'user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '问题' } },
+    { id: 'answer', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'user', content: '供引用的回答' } },
+    { id: 'quote', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'answer', content: '', collaboration_annotations: [annotation] } },
+    { id: 'answer2', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'quote', content: '原回复' } },
+  ]);
+  await page.route('**/messages/quote/rerun', route => json(route, { accepted: true, event_id: 'replacement' }, 202));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const composer = page.getByLabel('发送 Agent 消息');
+  await composer.fill('底部草稿');
+  const edit = page.locator('[data-user-event-id="quote"]').getByRole('button', { name: '编辑并重新思考' });
+  await page.locator('[data-user-event-id="quote"]').hover();
+  await edit.click();
+  const form = page.locator('.conversation-message-edit');
+  const submit = form.getByRole('button', { name: '重新思考', exact: true });
+  await expect(form.getByLabel('编辑已发送消息')).toHaveValue('');
+  await expect(submit).toBeEnabled();
+  await form.getByLabel('移除会话引用 1').click();
+  await expect(submit).toBeDisabled();
+  await form.getByRole('button', { name: '取消' }).click();
+  await expect(composer).toHaveValue('底部草稿');
+  await page.locator('[data-user-event-id="quote"]').hover();
+  await edit.click();
+  await form.getByRole('button', { name: '会话引用 1', exact: true }).click();
+  const card = page.getByRole('dialog', { name: '会话引用 1 详情' });
+  await card.getByText('原评论').dblclick();
+  await card.getByLabel('编辑注释评论').fill('更新后的评论');
+  await card.getByLabel('编辑注释评论').press('Enter');
+  const request = page.waitForRequest('**/messages/quote/rerun');
+  await submit.click();
+  expect((await request).postDataJSON()).toMatchObject({
+    content: '', annotations: [{ ...annotation, comment: '更新后的评论' }], references: [], attachments: [], workspace_references: [],
+  });
+  await expect(composer).toHaveValue('底部草稿');
+});
+
+test('rethink edits ten quotes, dropped conversations, workspace files and uploaded images', async ({ page }) => {
+  const annotations = Array.from({ length: 10 }, (_, i) => ({
+    id: `note-${i}`, anchor_kind: 'CONVERSATION_TEXT', comment: `评论 ${i + 1}`,
+    anchor: { source_binding_id: 'scheduled-conversation', event_id: 'source', quote: `引用原文 ${i + 1}`, compact_start: i },
+  }));
+  const root = '/runtime/workspace/project';
+  const attachment = { filename: '旧文件.pdf', mime_type: 'application/pdf', byte_size: 5, path: `${root}/uploads/old.pdf` };
+  const image = { filename: '新图.png', mime_type: 'image/png', byte_size: 3, path: `${root}/uploads/new.png`, image_data_url: 'data:image/png;base64,YWJj' };
+  await openWorkspace(page, [
+    { id: 'first', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '问题' } },
+    { id: 'source', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'first', content: '这是一段新的引用' } },
+    { id: 'many', event_type: 'MESSAGE', payload: {
+      source: 'user', parent_id: 'source', content: '逐一处理', collaboration_annotations: annotations, attachments: [attachment],
+      conversation_references: [{ source_binding_id: 'other', event_id: 'previous', content: '上一条回复' }],
+      workspace_references: [{ path: `${root}/old.md`, display_name: 'old.md', kind: 'file' }],
+    } },
+    { id: 'last', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'many', content: '旧回复' } },
+  ], true);
+  await page.route('**/workspace?**', route => json(route, {
+    root, scope: { kind: 'ROOT', display_name: '根工作区' }, working_directory: root, files: [{ path: `${root}/new.md`, kind: 'file', size: 12 }],
+    repositories: [], runtime: {}, ide: { gateway: { supported: false } },
+  }));
+  await page.route('**/attachments/uploads**', route => {
+    if (route.request().method() === 'PUT') return route.fulfill({ status: 200 });
+    if (new URL(route.request().url()).pathname.endsWith('/complete')) return json(route, image, 201);
+    return json(route, { upload_id: 'edit-upload', chunk_size: 262144, uploaded_parts: [] }, 201);
+  });
+  const deletions: string[] = [];
+  await page.route('**/attachments?**', route => { deletions.push(route.request().url()); return route.fulfill({ status: 204 }); });
+  await page.route('**/messages/many/rerun', route => json(route, { accepted: true, event_id: 'replacement' }, 202));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.locator('[data-user-event-id="many"]').hover();
+  await page.locator('[data-user-event-id="many"]').getByRole('button', { name: '编辑并重新思考' }).click();
+  const form = page.locator('.conversation-message-edit');
+  await expect(form.locator('.agent-composer-annotations .agent-conversation-reference')).toHaveCount(10);
+  await form.getByLabel('移除会话引用 2', { exact: true }).click();
+  await form.getByLabel('移除会话 上一条回复').click();
+  await form.getByLabel('移除附件 旧文件.pdf').click();
+  await form.getByLabel('移除工作区引用 old.md').click();
+  await form.getByLabel('上传附件').setInputFiles({ name: '新图.png', mimeType: 'image/png', buffer: Buffer.from('abc') });
+  await expect(form.getByLabel('移除附件 新图.png')).toBeVisible();
+  await form.evaluate((element, transferType) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData(transferType, JSON.stringify({ bindingId: 'another', eventId: '', title: '新会话' }));
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+  }, CONVERSATION_REFERENCE_TRANSFER_TYPE);
+  await expect(form.getByLabel('移除会话 新会话')).toBeVisible();
+  const input = form.getByLabel('编辑已发送消息');
+  await input.fill('更新问题 @');
+  await page.getByRole('option', { name: /文件和目录/ }).click();
+  await page.getByRole('checkbox', { name: /引用 文件 .*new.md/ }).check();
+  await page.getByRole('button', { name: '添加 1 个引用' }).click();
+  await expect(form.getByLabel('移除工作区引用 new.md')).toBeVisible();
+  await page.locator('[data-conversation-event-id="source"] p').evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    element.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  });
+  await page.getByRole('button', { name: '添加到会话' }).click();
+  const comment = page.getByLabel('编辑注释评论');
+  await comment.fill('追加的评论');
+  await comment.press('Enter');
+  await expect(page.locator('.agent-composer-dock .agent-attachments')).toHaveCount(0);
+  const request = page.waitForRequest('**/messages/many/rerun');
+  await form.getByRole('button', { name: '重新思考', exact: true }).click();
+  expect((await request).postDataJSON()).toMatchObject({
+    content: '更新问题 ', attachments: [image], references: [{ source_binding_id: 'another' }],
+    workspace_references: [{ path: `${root}/new.md`, kind: 'file', display_name: 'new.md' }],
+    annotations: [...annotations.filter((_, index) => index !== 1), { anchor: { event_id: 'source', quote: '这是一段新的引用' }, comment: '追加的评论' }],
+  });
+  expect(deletions).toEqual([]);
 });
 
 test('queued message previews distinguish references from attachments', async ({ page }) => {

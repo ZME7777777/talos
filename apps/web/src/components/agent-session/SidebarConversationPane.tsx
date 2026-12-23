@@ -1,12 +1,13 @@
+import type { RewriteHandle, RewriteMessage } from './RewriteComposer';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock3, LoaderCircle, MessageSquarePlus, Play, Plus, Quote, Send, Square } from 'lucide-react';
+import { Clock3, MessageSquarePlus, Play, Plus, Quote, Send, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { agentWorkspaceFileUrl, api, ApiError, randomId, subscribeToAgentWorkspaceStream } from '../../api/client';
 import { SideConversationSurface } from './SideConversationSurface';
 import { useSideConversationHydration } from './useSideConversationHydration';
 import { useSideConversationSubmission } from './useSideConversationSubmission';
 import { FileTypeIcon } from '../FileTypeIcon';
-import type { AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference } from '../../types';
+import type { AgentAttachment, AgentConversationAnnotation, AgentConversationReference } from '../../types';
 import { AgentComposerInput, type ComposerSuggestion } from './AgentComposerInput';
 import { transferredFiles, type ComposerHandle } from './agentComposerInputUtils';
 import { ComposerModelMenu } from './ComposerModelMenu';
@@ -93,15 +94,6 @@ interface PendingSidebarAttachment {
   state: 'uploading' | 'failed';
 }
 
-interface PendingRewrite {
-  eventId: string;
-  content: string;
-  attachments: AgentAttachment[];
-  references: AgentConversationReference[];
-  workspaceReferences: AgentWorkspaceReference[];
-  annotations: AgentConversationAnnotation[];
-}
-
 export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarBindingId, initialReference, draft, onDraftChange, onBindingCreated, onOpenConversationReference, onPreviewAttachment }: SidebarConversationPaneProps) {
   const queryClient = useQueryClient();
   const onDraftChangeRef = useRef(onDraftChange);
@@ -140,7 +132,8 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
   const [cancelling, setCancelling] = useState(false);
   const [condensing, setCondensing] = useState(false);
   const [rewriting, setRewriting] = useState(false);
-  const pendingRewrite = useRef<PendingRewrite | undefined>(undefined);
+  const rewriteEditor = useRef<RewriteHandle>(null);
+  const pendingRewrite = useRef<RewriteMessage | undefined>(undefined);
   const [selectedModelKey, setSelectedModelKey] = useState<string>();
   const persistDraft = useCallback((next: SidebarConversationDraft) => {
     const snapshot: SidebarConversationDraft = {
@@ -153,6 +146,18 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
   }, [draftConversationId, sourceBindingId, workspaceId]);
   useEffect(() => {
     if (!initialReference) return;
+    if (rewriteEditor.current) {
+      if (initialReference.selection) {
+        rewriteEditor.current.addAnnotation({
+          id: randomId(), anchor_kind: 'CONVERSATION_TEXT', comment: '',
+          anchor: {
+            source_binding_id: initialReference.source_binding_id, event_id: initialReference.event_id,
+            quote: initialReference.content, compact_start: initialReference.selection.compact_start,
+          },
+        });
+      } else rewriteEditor.current.addReference(initialReference);
+      return;
+    }
     setReference(initialReference);
     persistDraft({ content: composerInput.current?.value() ?? contentRef.current, reference: initialReference });
   }, [initialReference, persistDraft]);
@@ -209,10 +214,11 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
   const running = readiness?.execution_status === 'running' || readiness?.execution_status === 'starting';
   const paused = readiness?.execution_status === 'paused';
   const canCondense = Boolean(bindingId && !expired && !sending && readiness?.ready && (readiness.execution_status === 'idle' || paused));
-  const invalidate = async (id: string) => {
-    if (id === bindingIdRef.current) await hydrationQuery.refresh();
-  };
-  const markExpired = () => queryClient.setQueryData(['agent-session', 'sidebar', workspaceId, bindingId], (current: Record<string, unknown> | undefined) => ({ ...current, expired: true }));
+  const refreshSidebar = hydrationQuery.refresh;
+  const invalidate = useCallback(async (id: string) => {
+    if (id === bindingIdRef.current) await refreshSidebar();
+  }, [refreshSidebar]);
+  const markExpired = useCallback(() => queryClient.setQueryData(['agent-session', 'sidebar', workspaceId, bindingId], (current: Record<string, unknown> | undefined) => ({ ...current, expired: true })), [bindingId, queryClient, workspaceId]);
   const restoreSubmission = (current: NonNullable<typeof pendingSubmission.current>) => {
     setContent(current.message);
     composerInput.current?.replace(current.message);
@@ -348,18 +354,9 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
     } finally {
       setRewriting(false);
     }
-  }, [bindingId, workspaceId]);
-  const requestRewrite = useCallback(async (eventId: string, nextContent: string) => {
-    if (!bindingId || expired || rewriting || !nextContent.trim()) return;
-    const original = events.find(event => event.id === eventId);
-    const request = {
-      eventId,
-      content: nextContent,
-      attachments: original?.payload.attachments ?? [],
-      references: original?.payload.conversation_references ?? [],
-      workspaceReferences: original?.payload.workspace_references ?? [],
-      annotations: original?.payload.collaboration_annotations ?? [],
-    };
+  }, [bindingId, invalidate, markExpired, workspaceId]);
+  const requestRewrite = useCallback(async (request: RewriteMessage) => {
+    if (!bindingId || expired || rewriting) return;
     // The rewrite route only accepts an idle or paused conversation. Pause a
     // running turn first and replay the request once readiness allows input.
     if (running) {
@@ -376,7 +373,7 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
       return;
     }
     void runRewrite(request);
-  }, [bindingId, events, expired, rewriting, running, runRewrite, workspaceId]);
+  }, [bindingId, expired, markExpired, rewriting, running, runRewrite, workspaceId]);
   useEffect(() => {
     const request = pendingRewrite.current;
     // Replay the suspended rewrite once the interrupted turn accepts input.
@@ -503,7 +500,12 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
       requestSubmitting: sending, condensationPending: condensing,
       onOpenAttachment: attachment => onPreviewAttachment(attachment, bindingId),
       rewritePending: rewriting,
-      onRewrite: bindingId && !expired ? requestRewrite : undefined,
+      rewriteOptions: bindingId && !expired ? {
+        editorRef: rewriteEditor, submit: requestRewrite, suggestions: composerSuggestions.filter(item => item.kind !== 'NATIVE'),
+        upload: (file, progress) => api.uploadAgentAttachment(workspaceId, bindingId, file, progress),
+        discard: path => api.deleteAgentPendingAttachment(workspaceId, bindingId, path),
+        imageUrl: item => item.image_data_url || (item.mime_type.startsWith('image/') ? sidebarFileUrl(item.path) : undefined),
+      } : undefined,
       // The sidebar renders the same attachment cards and Markdown images as a
       // full conversation, so it must resolve their paths through the
       // binding-scoped file route instead of showing "图片地址无效".

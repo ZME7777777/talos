@@ -48,7 +48,9 @@ import { useRetainedPageActive } from '../RetainedPages';
 import { MermaidDiagram } from '../MermaidDiagram';
 import { isMermaidDiagram, markdownCodeText } from '../markdownCodeBlock';
 import { SubagentAvatar } from '../SubagentAvatar';
-import { FileTypeIcon } from '../FileTypeIcon';
+import { ComposerResources } from './ComposerResources';
+import { annotationFileSelection, workspaceReferenceKey } from './conversation-composer';
+import type { RewriteHandle, RewriteMessage, WorkspacePickerTarget } from './RewriteComposer';
 import { WebsiteIcon } from '../WebsiteIcon';
 import { sandboxedWorkspaceHtmlDocument as sandboxedHtmlPreviewDocument } from '../workspace-file-preview';
 import { subagentAvatarSlots, type SubagentAvatarSlot } from '../../utils/subagentAvatar';
@@ -137,14 +139,8 @@ type ConversationOrderSync = { state: 'syncing' | 'failed'; orderedBindingIds: s
 type ConversationPagesByScope = Record<string, AgentConversationPage>;
 type TrustedHydration = { hydratedAt: number; running: boolean; needsRefresh?: boolean };
 
-interface RewriteRequest {
+interface RewriteRequest extends RewriteMessage {
   bindingId: string;
-  eventId: string;
-  content: string;
-  attachments?: AgentAttachment[];
-  references?: AgentConversationReference[];
-  workspaceReferences?: AgentWorkspaceReference[];
-  annotations?: AgentConversationAnnotation[];
 }
 interface PendingComposerAttachment {
   id: string;
@@ -195,34 +191,6 @@ function queuedMessageContextSummary(message: QueuedMessage): string {
 
 type FileSelection = NonNullable<AgentWorkspaceReference['selection']>;
 
-function annotationFileSelection(annotation: AgentConversationAnnotation): { path: string; selection: FileSelection } | undefined {
-  if (annotation.anchor_kind !== 'WORKSPACE_FILE_RANGE') return undefined;
-  const { path, selection } = annotation.anchor;
-  if (typeof path !== 'string' || !selection || typeof selection !== 'object') return undefined;
-  const value = selection as Record<string, unknown>;
-  if (!['start_line', 'start_column', 'end_line', 'end_column'].every(name => typeof value[name] === 'number')) return undefined;
-  return { path, selection: value as FileSelection };
-}
-
-function annotationFileDisplay(annotation: AgentConversationAnnotation): { filename: string; path: string; range: string } | undefined {
-  const file = annotationFileSelection(annotation);
-  if (!file) return undefined;
-  const filename = file.path.split('/').filter(Boolean).at(-1) || file.path;
-  const { start_line, start_column, end_line, end_column } = file.selection;
-  return {
-    filename,
-    path: file.path,
-    range: `${start_line}:${start_column}–${end_line}:${end_column}`,
-  };
-}
-
-function annotationReferenceName(annotation: AgentConversationAnnotation, index: number, currentBindingId?: string): string {
-  if (annotation.anchor_kind === 'CONVERSATION_TEXT'
-    && annotation.anchor.source_binding_id !== currentBindingId
-    && typeof annotation.anchor.conversation_title === 'string') return annotation.anchor.conversation_title;
-  return annotationFileDisplay(annotation)?.filename ?? `会话引用 ${index + 1}`;
-}
-
 function conversationReferenceAnnotations(references: ConversationReference[]): AgentConversationAnnotation[] {
   return references.flatMap(reference => reference.comment?.trim() && reference.commentId ? [{
     id: reference.commentId,
@@ -245,85 +213,6 @@ function messageAnnotations(
   return [...new Map(merged.map(annotation => [annotation.id, annotation])).values()];
 }
 
-function ComposerConversationReferenceList({ references, onOpen, onRemove }: {
-  references: ConversationReference[];
-  onOpen: (reference: ConversationReference) => void;
-  onRemove: (reference: ConversationReference) => void;
-}) {
-  if (!references.length) return null;
-  return <>{references.map(reference => <span key={`${reference.sourceBindingId}:${reference.eventId}`} className="agent-conversation-reference"><button type="button" className="agent-attachment-open" title={`打开会话：${reference.title ?? reference.content}`} onClick={() => onOpen(reference)}><Quote size={14}/><em>{reference.title ?? reference.content}</em></button><button type="button" className="agent-attachment-remove" aria-label={`移除会话 ${reference.title ?? reference.content}`} onClick={() => onRemove(reference)}>×</button></span>)}</>;
-}
-
-function ComposerAnnotationList({ annotations, currentBindingId, onLocate, onRemove, onUpdate }: {
-  annotations: AgentConversationAnnotation[];
-  currentBindingId?: string;
-  onLocate: (annotation: AgentConversationAnnotation) => void;
-  onRemove: (annotation: AgentConversationAnnotation) => void;
-  onUpdate: (annotation: AgentConversationAnnotation, comment: string) => void;
-}) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [openedId, setOpenedId] = useState<string>();
-  const [editingId, setEditingId] = useState<string>();
-  const [comment, setComment] = useState('');
-  const latestAnnotationId = annotations.at(-1)?.id;
-  const latestAnnotationRef = useRef<AgentConversationAnnotation | undefined>(undefined);
-  latestAnnotationRef.current = annotations.at(-1);
-  useEffect(() => {
-    const latest = latestAnnotationRef.current;
-    if (!latestAnnotationId || !latest) return;
-    setOpenedId(latestAnnotationId);
-    setEditingId(latestAnnotationId);
-    setComment(latest.comment);
-  }, [latestAnnotationId]);
-  const opened = annotations.find(annotation => annotation.id === openedId);
-  const openedIndex = opened ? annotations.findIndex(annotation => annotation.id === opened.id) : -1;
-  const openedFile = opened ? annotationFileDisplay(opened) : undefined;
-  const closeOpened = useCallback(() => {
-    if (opened && editingId === opened.id) onUpdate(opened, comment);
-    setEditingId(undefined);
-    setOpenedId(undefined);
-  }, [comment, editingId, onUpdate, opened]);
-  const cancelOpened = useCallback(() => {
-    setEditingId(undefined);
-    setOpenedId(undefined);
-  }, []);
-  useEscapeClose(cancelOpened, Boolean(opened));
-  useEffect(() => {
-    if (!opened) return;
-    const closeWhenPointerLeavesCard = (event: PointerEvent) => {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) closeOpened();
-    };
-    document.addEventListener('pointerdown', closeWhenPointerLeavesCard, true);
-    return () => document.removeEventListener('pointerdown', closeWhenPointerLeavesCard, true);
-  }, [closeOpened, opened]);
-  if (!annotations.length) return null;
-  return <div ref={rootRef} className="agent-composer-annotations" aria-label={`已添加的引用 ${annotations.length} 条`}>
-    {annotations.map((annotation, index) => {
-      const file = annotationFileDisplay(annotation);
-      const referenceName = annotationReferenceName(annotation, index, currentBindingId);
-      return <span key={annotation.id} className="agent-conversation-reference">
-        <button type="button" className="agent-attachment-open" title={file ? `${file.path} · ${file.range}` : '查看、定位或编辑评论'} aria-expanded={openedId === annotation.id} onClick={() => {
-          if (openedId === annotation.id) { closeOpened(); return; }
-          setComment(annotation.comment);
-          setEditingId(undefined);
-          setOpenedId(annotation.id);
-        }}>{file ? <FileText size={14}/> : <Quote size={14}/>}<em>{file ? `${file.filename} · ${file.range}` : referenceName}</em></button>
-        <button type="button" className="agent-attachment-remove" aria-label={`移除${referenceName}`} onClick={() => { setOpenedId(current => current === annotation.id ? undefined : current); setEditingId(current => current === annotation.id ? undefined : current); onRemove(annotation); }}>×</button>
-      </span>;
-    })}
-    {opened && <article className="agent-composer-annotation-card" role="dialog" aria-label={`${annotationReferenceName(opened, openedIndex, currentBindingId)} 详情`}>
-      <header><span>{openedFile ? <FileText size={13}/> : <Quote size={13}/>}{annotationReferenceName(opened, openedIndex, currentBindingId)}</span><button type="button" aria-label="关闭引用并保存评论" onClick={closeOpened}>×</button></header>
-      <small title={openedFile?.path}>{openedFile ? `文件内容 · ${openedFile.filename} · ${openedFile.range}` : '会话文本'}</small>
-      {typeof opened.anchor.quote === 'string' && opened.anchor.quote && <blockquote>{opened.anchor.quote}</blockquote>}
-      {editingId === opened.id ? <textarea className="agent-composer-annotation-comment" aria-label="编辑注释评论" placeholder="可选：写下你的评论…" value={comment} onChange={event => setComment(event.target.value)} onKeyDown={event => {
-        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        closeOpened();
-      }}/> : <button type="button" className="agent-composer-annotation-comment-display" title="双击编辑评论" onDoubleClick={() => { setComment(opened.comment); setEditingId(opened.id); }}>{opened.comment || '双击添加评论'}</button>}
-      <footer><button type="button" onClick={() => { if (editingId === opened.id) onUpdate(opened, comment); onLocate(opened); }}>定位原文</button></footer>
-    </article>}
-  </div>;
-}
 interface BoundQueuedMessage extends QueuedMessage {
   bindingId: string;
 }
@@ -2278,10 +2167,6 @@ function selectPreviewText(root: HTMLElement, scrollContainer: HTMLElement, cont
   const browserSelection = window.getSelection();
   browserSelection?.removeAllRanges(); browserSelection?.addRange(range);
   return range;
-}
-
-function workspaceReferenceKey(reference: AgentWorkspaceReference): string {
-  return `${reference.path}:${JSON.stringify(reference.selection ?? {})}`;
 }
 
 interface WorkspaceSelectionRect { left: number; top: number; width: number; height: number; }
@@ -5371,6 +5256,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   const queuedMessageMenuRef = useRef<HTMLDivElement>(null);
   const queuedMessagePopoverRef = useRef<HTMLDivElement>(null);
   useEscapeClose(() => setQueuedMessageMenuId(undefined), Boolean(queuedMessageMenuId));
+  const rewriteEditor = useRef<RewriteHandle>(null);
   const [pendingRewrite, setPendingRewrite] = useState<RewriteRequest>();
   useEffect(() => {
     if (!queuedMessageMenuId) return;
@@ -5428,6 +5314,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     () => initialBootstrapRecovery.current?.message.annotations ?? initialConversationDraft.current?.annotations ?? [],
   );
   const [workspaceReferencePickerOpen, setWorkspaceReferencePickerOpen] = useState(false);
+  const [rewritePicker, setRewritePicker] = useState<WorkspacePickerTarget>();
   const [workspaceReferenceQuery, setWorkspaceReferenceQuery] = useState('');
   const [childResultPreview, setChildResultPreview] = useState<AgentConversationReference>();
   const [filePreviewRequest, setFilePreviewRequest] = useState<ConversationFilePreviewRequest>();
@@ -6509,14 +6396,16 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   const queueModeEnabled = queueMode.storageKey === queueModeStorageKey ? queueMode.enabled : readQueueMode(queueModeStorageKey);
   const createAnnotation = useCallback((anchorKind: 'CONVERSATION_TEXT' | 'WORKSPACE_FILE_RANGE', anchor: Record<string, unknown>) => {
     if (!selected && !conversationDraft) return;
-    setComposerAnnotations(current => [...current, {
+    const annotation: AgentConversationAnnotation = {
       id: randomId(),
       anchor_kind: anchorKind,
       anchor: anchorKind === 'CONVERSATION_TEXT' && selected
         ? { ...anchor, source_binding_id: selected.id }
         : anchor,
       comment: '',
-    }]);
+    };
+    if (rewriteEditor.current) rewriteEditor.current.addAnnotation(annotation);
+    else setComposerAnnotations(current => [...current, annotation]);
   }, [conversationDraft, selected]);
   const updateAnnotation = useCallback((annotation: AgentConversationAnnotation, comment: string) => {
     setComposerAnnotations(current => current.map(item => item.id === annotation.id
@@ -8493,16 +8382,6 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       download: false,
     });
   }, [conversationDraft?.id, conversationDraft?.workDirectoryId, fileUrl, selected, workspace]);
-  const insertAttachmentAlias = useCallback((attachment: AgentAttachment) => {
-    const index = attachments.findIndex(item => item.path === attachment.path);
-    if (index < 0) return;
-    composerRef.current?.insert(`@附件${index + 1}`);
-  }, [attachments]);
-  const insertWorkspaceReferenceAlias = useCallback((reference: AgentWorkspaceReference) => {
-    const index = workspaceReferences.findIndex(item => workspaceReferenceKey(item) === workspaceReferenceKey(reference));
-    if (index < 0) return;
-    composerRef.current?.insert(`@本地文件${index + 1}`);
-  }, [workspaceReferences]);
   const previewWorkspaceReference = useCallback((reference: AgentWorkspaceReference) => {
     setFilePreviewRequest({
       key: randomId(),
@@ -9052,6 +8931,8 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     const previousScope = previousComposerScope.current;
     if (previousScope) persistComposerDraft(previousScope);
     previousComposerScope.current = composerScope;
+    setRewritePicker(undefined);
+    setWorkspaceReferencePickerOpen(false);
     const recovery = workspace && selected && !composerDraftsByScope.current.has(composerScope)
       ? recoverComposerSubmissions(conversationComposerDraftStorageKey(host.id, workspace.id, composerScope))
       : undefined;
@@ -10349,6 +10230,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     const workspacePaths = transferredWorkspacePaths(event.dataTransfer);
     const conversationReference = transferredConversationReference(event.dataTransfer);
     clearConversationDrop();
+    if (rewriteEditor.current) return rewriteEditor.current.drop(event.dataTransfer);
     if (conversationReference) addConversationReference(conversationReference);
     if (workspacePaths.length) addWorkspaceReferences(workspacePaths);
     files.forEach(startAttachmentUpload);
@@ -10453,6 +10335,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     },
     onError: (error, request) => {
       if (request.bindingId !== activeComposerScope.current) return;
+      setPendingRewrite(current => current?.bindingId === request.bindingId ? undefined : current);
       setTurnState(current => current === 'pausing' ? 'running' : current);
       reportOperationError(request.bindingId, error);
     },
@@ -10705,24 +10588,15 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   }, [dispatchMessage, pendingMigratedSend, selected?.id, send.isPending]);
   useEffect(() => {
     if (turnState !== 'pausing' || !inputReadinessQuery.data?.ready) return;
-    if (pendingRewrite) {
+    if (pendingRewrite && pendingRewrite.bindingId === selected?.id) {
       const request = pendingRewrite;
       setPendingRewrite(undefined);
       rewrite.mutate(request);
     } else setTurnState('paused');
-  }, [inputReadinessQuery.data?.ready, pendingRewrite, rewrite, turnState]);
-  const requestRewrite = useCallback((eventId: string, content: string) => {
-    if (!workspace || !selected) return;
-    const original = displayedEvents.find(event => event.id === eventId);
-    const request: RewriteRequest = {
-      bindingId: selected.id,
-      eventId,
-      content,
-      attachments: original?.payload.attachments,
-      references: original?.payload.conversation_references,
-      workspaceReferences: original?.payload.workspace_references,
-      annotations: original?.payload.collaboration_annotations,
-    };
+  }, [inputReadinessQuery.data?.ready, pendingRewrite, rewrite, selected?.id, turnState]);
+  const requestRewrite = useCallback((message: RewriteMessage) => {
+    if (!workspace || !selected || pendingRewrite || rewrite.isPending) return;
+    const request: RewriteRequest = { ...message, bindingId: selected.id };
     if (effectiveTurnState === 'running') {
       setPendingRewrite(request);
       interrupt.mutate({ workspaceId: workspace.id, bindingId: selected.id });
@@ -10733,7 +10607,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       return;
     }
     if (effectiveTurnState === 'idle' || effectiveTurnState === 'paused') rewrite.mutate(request);
-  }, [displayedEvents, effectiveTurnState, interrupt, rewrite, selected, workspace]);
+  }, [effectiveTurnState, interrupt, pendingRewrite, rewrite, selected, workspace]);
   const currentConversationSubmitting = (
     send.isPending && send.variables?.bindingId === selected?.id && !restoredSubmissionIds.current.has(send.variables.id)
   ) || (
@@ -12010,10 +11884,18 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
         onHistoryAnchorRestored={onHistoryAnchorRestored}
         requestStartedAt={requestStartedAt}
         requestSubmitting={currentConversationSubmitting}
-        rewritePending={rewriteAwaitingFormalEvent}
+        rewritePending={rewriteAwaitingFormalEvent || Boolean(pendingRewrite) || rewrite.isPending || selectedCondensing ||
+          !['idle', 'paused', 'running', 'pausing'].includes(effectiveTurnState)}
         condensationPending={selectedCondensing}
         condensationStartedAt={condensationStatus?.bindingId === selected?.id ? condensationStatus?.startedAt : undefined}
-        onRewrite={selected && canWrite && features.rewrite ? requestRewrite : undefined}
+        rewriteOptions={selected && canWrite && features.rewrite ? {
+          editorRef: rewriteEditor, submit: requestRewrite, suggestions: composerSuggestions, onDropEnd: clearConversationDrop,
+          upload: features.attachments ? (file, progress) => api.uploadConversationAttachment(workspace.id, selected.id, file, progress) : undefined,
+          discard: path => api.deletePendingAttachment(workspace.id, selected.id, path),
+          imageUrl: composerAttachmentImageUrl,
+          manageCapabilities: features.capabilities ? () => setCapabilityManagerOpen(true) : undefined,
+          pickWorkspace: target => { setRewritePicker(target); setWorkspaceReferenceQuery(''); setWorkspaceReferencePickerOpen(true); },
+        } : undefined}
         onFork={canFork ? requestFork : undefined}
         onOpenAttachment={features.attachments ? previewAttachment : undefined}
         attachmentImageUrl={attachment => workspace && selected
@@ -12105,18 +11987,30 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
           })}
         </section>}
                   <AgentComposerInput key={bootstrapPresentationScope ?? composerScope ?? 'composer'} ref={composerRef} initialDraft={composerDraftRef.current} scope={composerScope} suggestions={visibleComposerSuggestions} placeholder={goalModeEnabled ? '输入验收目标，发送后将启动目标循环…' : pendingConfirmation ? '请先处理上方工具确认…' : composerControlMode === 'condensing' ? '可继续输入，发送后将排队…' : composerControlMode === 'reconciling' ? '正在同步 Agent 状态…' : composerControlMode === 'read-only' ? '当前会话不可编辑…' : '给 Agent 发消息…'} disabled={!composerControl.editable} onDraftChange={setComposerDraft} onContentPresenceChange={onComposerContentPresenceChange} onDraftPersist={persistComposerDraft} onPaste={event => { if (!features.attachments) return; const files = transferredFiles(event.clipboardData); if (!files.length) return; event.preventDefault(); files.forEach(startAttachmentUpload); }} onSubmit={content => goalModeEnabled ? startGoalFromComposer(content) : enqueueDraft(content)} onDirectSubmit={content => goalModeEnabled ? startGoalFromComposer(content) : sendDraftDirectly(content)} onManageCapabilities={features.capabilities && (selected || features.draftCapabilitySelection) ? () => setCapabilityManagerOpen(true) : undefined} onNativeAction={action => { if (action === 'CONDENSE' && canCondense && !condense.isPending && workspace && selected) condense.mutate({ workspaceId: workspace.id, bindingId: selected.id }); }} onWorkspaceReferenceSelected={() => { setWorkspaceReferenceQuery(''); setWorkspaceReferencePickerOpen(true); }}/>
-        <div className="agent-composer-attachments">
-        {(features.attachments && (attachments.length > 0 || pendingAttachments.some(item => item.scope === composerScope)) || references.length > 0 || composerAnnotations.length > 0) && <div className="agent-attachments" aria-label="已添加的附件和会话引用">{features.attachments && <>{attachments.map((item, index) => <span key={item.path}><button type="button" className="agent-attachment-open" title={`预览附件：${item.filename}`} onClick={() => previewAttachment(item)}>{composerAttachmentImageUrl(item) ? <img src={composerAttachmentImageUrl(item)} alt=""/> : <FileTypeIcon filename={item.filename} mimeType={item.mime_type} size={16}/>}<em>{item.filename}</em></button><button type="button" className="agent-attachment-alias" aria-label={`引用附件 ${index + 1}`} title={`插入 @附件${index + 1}`} onClick={() => insertAttachmentAlias(item)}>@</button><button type="button" className="agent-attachment-remove" aria-label={`移除附件 ${item.filename}`} onClick={() => {
-  const remove = () => setAttachments(all => all.filter(candidate => candidate.path !== item.path));
-  if (selected && workspace) {
-    void api.deletePendingAttachment(workspace.id, selected.id, item.path).then(remove).catch(error => reportOperationError(selected.id, error));
-  } else {
-    remove();
-    if (conversationDraft && workspace) void api.deleteDraftAttachments(workspace.id, conversationDraft.id, item.path).catch(() => undefined);
-  }
-}}>×</button></span>)}{pendingAttachments.filter(item => item.scope === composerScope).map(item => <span key={item.id} className={`agent-pending-attachment ${item.state}`} title={item.state === 'failed' ? '附件上传失败，请重试或删除。' : `正在上传 ${item.progress}%`}><span className="agent-attachment-open">{item.previewUrl ? <img src={item.previewUrl} alt=""/> : <FileTypeIcon filename={item.filename} mimeType={item.mimeType} size={16}/>}<em>{item.filename}</em>{item.state === 'uploading' && <small>{item.progress}%</small>}{item.state === 'failed' && <span className="agent-attachment-retry-overlay"><button type="button" onClick={() => retryPendingAttachment(item.id)}>重试</button></span>}</span>{item.state === 'uploading' && <i className="agent-attachment-progress" style={{ '--upload-progress': `${item.progress}%` } as CSSProperties}/>}<button type="button" className="agent-attachment-remove" aria-label={`移除附件 ${item.filename}`} onClick={() => removePendingAttachment(item.id)}>×</button></span>)}</>}<ComposerConversationReferenceList references={references} onOpen={reference => openConversationReference({ event_id: reference.eventId, source_binding_id: reference.sourceBindingId, content: reference.content })} onRemove={reference => setReferences(current => current.filter(item => item !== reference))}/>{(selected || conversationDraft) && <ComposerAnnotationList annotations={composerAnnotations} currentBindingId={selected?.id ?? conversationDraft?.id} onLocate={locateAnnotation} onRemove={annotation => setComposerAnnotations(current => current.filter(item => item.id !== annotation.id))} onUpdate={(annotation, comment) => void updateAnnotation(annotation, comment)}/>}</div>}
-        {workspaceReferences.length > 0 && <div className="agent-attachments agent-workspace-references" aria-label="已添加的工作区引用">{workspaceReferences.map((reference, index) => <span key={workspaceReferenceKey(reference)} title={reference.path}><button type="button" className="agent-attachment-open" title={`预览本地引用：${reference.display_name}`} onClick={() => previewWorkspaceReference(reference)}>{reference.kind === 'directory' ? <Folder size={16}/> : <FileTypeIcon filename={reference.display_name} mimeType="text/plain" size={16}/>}<em>{reference.display_name}</em></button><button type="button" className="agent-attachment-alias" aria-label={`引用本地文件 ${index + 1}`} title={`插入 @本地文件${index + 1}`} onClick={() => insertWorkspaceReferenceAlias(reference)}>@</button><button type="button" className="agent-attachment-remove" aria-label={'移除工作区引用 ' + reference.display_name} onClick={() => setWorkspaceReferences(current => current.filter(item => workspaceReferenceKey(item) !== workspaceReferenceKey(reference)))}>×</button></span>)}</div>}
-        </div>
+        <ComposerResources
+          bindingId={composerScope} attachments={features.attachments ? attachments : []}
+          pending={pendingAttachments.filter(item => item.scope === composerScope)}
+          onRetry={retryPendingAttachment} onRemovePending={removePendingAttachment}
+          imageUrl={composerAttachmentImageUrl} onPreview={previewAttachment}
+          onInsert={value => composerRef.current?.insert(value)}
+          onRemoveAttachment={item => {
+            const remove = () => setAttachments(all => all.filter(candidate => candidate.path !== item.path));
+            if (selected && workspace) {
+              void api.deletePendingAttachment(workspace.id, selected.id, item.path).then(remove).catch(error => reportOperationError(selected.id, error));
+            } else {
+              remove();
+              if (conversationDraft && workspace) void api.deleteDraftAttachments(workspace.id, conversationDraft.id, item.path).catch(() => undefined);
+            }
+          }}
+          references={references.map(item => ({ event_id: item.eventId, source_binding_id: item.sourceBindingId, content: item.content, title: item.title }))}
+          onOpenReference={openConversationReference}
+          onRemoveReference={index => setReferences(current => current.filter((_, i) => i !== index))}
+          workspaceReferences={workspaceReferences} onPreviewWorkspace={previewWorkspaceReference}
+          onRemoveWorkspace={item => setWorkspaceReferences(current => current.filter(candidate => candidate !== item))}
+          annotations={composerAnnotations} onLocate={locateAnnotation}
+          onRemoveAnnotation={annotation => setComposerAnnotations(current => current.filter(item => item.id !== annotation.id))}
+          onUpdate={updateAnnotation}
+        />
         <footer>
           <div className="agent-composer-context">
             {features.attachments && (selected || conversationDraft) && <><input ref={attachmentInput} aria-label="上传附件" type="file" multiple hidden onChange={event => { Array.from(event.target.files ?? []).forEach(startAttachmentUpload); event.currentTarget.value = ''; }}/><button type="button" aria-label="添加附件" disabled={!canCompose || Boolean(pendingConfirmation)} onClick={() => attachmentInput.current?.click()}><Plus size={17}/></button></>}
@@ -12208,17 +12102,20 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       root={workspaceReferenceIndexQuery.data?.working_directory ?? activeWorkspaceRoot ?? ''}
       query={workspaceReferenceQuery}
       onQueryChange={setWorkspaceReferenceQuery}
-      selectedReferences={workspaceReferences}
+      selectedReferences={rewritePicker?.selected ?? workspaceReferences}
       onApply={entries => {
-        setWorkspaceReferences(entries.map(entry => ({
+        const items = entries.map(entry => ({
           path: entry.path,
           kind: entry.kind,
           display_name: entry.path.split('/').filter(Boolean).pop() ?? entry.path,
-        })));
+        }));
+        if (rewritePicker) rewritePicker.apply(items);
+        else setWorkspaceReferences(items);
+        setRewritePicker(undefined);
         setWorkspaceReferencePickerOpen(false);
         setWorkspaceReferenceQuery('');
       }}
-      onClose={() => { setWorkspaceReferencePickerOpen(false); setWorkspaceReferenceQuery(''); }}
+      onClose={() => { setRewritePicker(undefined); setWorkspaceReferencePickerOpen(false); setWorkspaceReferenceQuery(''); }}
     />}
     {workDirectoryCreatorOpen && <WorkDirectoryCreator workspaceId={workspace.id} onClose={() => setWorkDirectoryCreatorOpen(false)} onCreated={directory => {
       queryClient.setQueryData<AgentSessionWorkDirectoryList>(sessionQueryKey(host, 'work-directories', workspace.id), current => current ? { ...current, items: [directory, ...current.items.filter(item => item.id !== directory.id)] } : current);
