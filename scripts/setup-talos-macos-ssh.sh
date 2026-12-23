@@ -8,7 +8,7 @@ set -euo pipefail
 
 readonly ACCOUNT=flowweave
 readonly PUBLIC_KEY_PATH="${1:-/Users/${SUDO_USER:?Run through sudo from the developer account}/.ssh/flowweave_idea_ed25519.pub}"
-readonly WORKSPACE_ROOT="${2:-/Users/${SUDO_USER}/WorkSpace/FlowWeave/var/workspaces}"
+readonly WORKSPACE_ROOT="${2:-/Users/${SUDO_USER}/WorkSpace/talos/var/workspaces}"
 readonly DEVELOPER_HOME="/Users/${SUDO_USER}"
 readonly SSHD_DROPIN=/etc/ssh/sshd_config.d/flowweave.conf
 
@@ -16,7 +16,7 @@ readonly SSHD_DROPIN=/etc/ssh/sshd_config.d/flowweave.conf
 [[ -d $WORKSPACE_ROOT ]] || { print -u2 "Workspace root not found: $WORKSPACE_ROOT"; exit 1; }
 
 if ! dscl . -read "/Users/$ACCOUNT" >/dev/null 2>&1; then
-  /usr/sbin/sysadminctl -addUser "$ACCOUNT" -fullName 'FlowWeave SSH' -password "$(/usr/bin/openssl rand -base64 36)" >/dev/null
+  /usr/sbin/sysadminctl -addUser "$ACCOUNT" -fullName 'Talos SSH' -password "$(/usr/bin/openssl rand -base64 36)" >/dev/null
 fi
 
 ACCOUNT_HOME="$(dscl . -read "/Users/$ACCOUNT" NFSHomeDirectory | awk '{print $2}')"

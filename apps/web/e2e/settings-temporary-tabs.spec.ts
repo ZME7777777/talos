@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
 const admin = {
-  id: 'temporary-tab-admin', username: 'flowweave', role: 'SUPER_ADMIN', is_super_admin: true,
+  id: 'temporary-tab-admin', username: 'talos', role: 'SUPER_ADMIN', is_super_admin: true,
   can_use_agent_sessions: true,
 };
 
@@ -119,7 +119,7 @@ test('logout clears temporary tabs before the next login', async ({ page }) => {
   await page.getByRole('button', { name: '账户与设置' }).click();
   await page.getByRole('menuitem', { name: '退出登录' }).click();
   await expect(page.getByRole('heading', { name: '登录 Talos' })).toBeVisible();
-  await page.getByLabel('账号').fill('flowweave');
+  await page.getByLabel('账号').fill('talos');
   await page.getByLabel('密码').fill('test-password');
   await page.getByRole('button', { name: '进入工作空间' }).click();
   await expect(page.getByRole('button', { name: '账户与设置' })).toBeVisible();

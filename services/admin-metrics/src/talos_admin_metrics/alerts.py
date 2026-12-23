@@ -72,7 +72,7 @@ class RuntimeUsageAlertNotifier:
             result.append(
                 (
                     f"{scope}:{subject}:cpu",
-                    f"FlowWeave {scope} {subject} CPU 使用率偏高",
+                    f"{scope} {subject} CPU 使用率偏高",
                     f"当前 {cpu:.1f}%，阈值 {settings.admin_alert_cpu_percent_threshold:.1f}%",
                 )
             )
@@ -86,7 +86,7 @@ class RuntimeUsageAlertNotifier:
                 result.append(
                     (
                         f"{scope}:{subject}:memory",
-                        f"FlowWeave {scope} {subject} 内存使用率偏高",
+                        f"{scope} {subject} 内存使用率偏高",
                         (
                             f"当前 {percent:.1f}%（{_gib(memory)} / {_gib(limit)} GiB），阈值 "
                             f"{settings.admin_alert_memory_percent_threshold:.1f}%"
@@ -99,7 +99,7 @@ class RuntimeUsageAlertNotifier:
         webhook = self._settings.admin_alert_feishu_webhook
         if not webhook:
             return False
-        text = f"【FlowWeave 告警】{title}\n{detail}"
+        text = f"【Talos 告警】{title}\n{detail}"
         timeout = self._settings.admin_metrics_request_timeout_seconds
         try:
             with httpx.Client(timeout=timeout) as client:

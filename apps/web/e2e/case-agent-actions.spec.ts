@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const user = { id: 'case-actions-user', username: 'flowweave', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
+const user = { id: 'case-actions-user', username: 'talos', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
 const plan = (id: string, action: string, reason: string, created: string) => ({ id, case_id: 'c1', stage_id: 's1', action, state: 'SUCCEEDED', reason, error_code: null, retry_of_plan_id: null, execution_flow_run_id: null, created_at: created });
 const base = { id: 'c1', name: '提问场景', objective: '目标', description: '', materials: [], work_directory_id: null, row_version: 3, stages: [], flow_run_ids: [], tasks: [], decision_proposals: [], feedback_deliveries: [], control_rounds: [], control_conversation_binding_id: 'b1', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
 

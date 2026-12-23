@@ -16,7 +16,7 @@ test('browses LDAP users by nested organization and preserves authorization cont
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/auth/me')) {
       return json(route, {
-        id: 'admin', username: 'flowweave', role: 'SUPER_ADMIN', is_super_admin: true,
+        id: 'admin', username: 'talos', role: 'SUPER_ADMIN', is_super_admin: true,
         can_use_agent_sessions: true,
       });
     }
@@ -126,7 +126,7 @@ test('hides and rejects the direct Agent session entry for an unapproved user', 
 
 
 test('platform directory edits local account profile without permission switches and supplies confirmed Git identity', async ({ page }) => {
-  let profile = { id: 'local-admin', username: 'flowweave', display_name: '', email: '', role: 'SUPER_ADMIN', enabled: true, agent_session_access: true };
+  let profile = { id: 'local-admin', username: 'talos', display_name: '', email: '', role: 'SUPER_ADMIN', enabled: true, agent_session_access: true };
   const writes: Array<{ display_name: string; email: string }> = [];
   let failSave = true;
   await page.route('**/api/v1/**', async route => {
@@ -155,11 +155,11 @@ test('platform directory edits local account profile without permission switches
   await page.getByRole('menuitem', { name: '用户管理' }).click();
   await page.locator('button.ldap-org-select[title="Talos 平台"]').click();
   const table = page.locator('.ldap-user-table');
-  await expect(table).toContainText('flowweave');
+  await expect(table).toContainText('talos');
   await expect(table.getByRole('checkbox')).toHaveCount(0);
   await expect(table.getByText('默认允许')).toHaveCount(2);
   await expect(page.getByRole('button', { name: /展开 Talos/ })).toHaveCount(0);
-  await page.getByRole('button', { name: '编辑 flowweave 的资料' }).click();
+  await page.getByRole('button', { name: '编辑 talos 的资料' }).click();
   const dialog = page.getByRole('dialog', { name: '编辑账户资料' });
   await expect(dialog.getByRole('textbox', { name: '姓名', exact: true })).toHaveValue('');
   await dialog.getByRole('textbox', { name: '姓名', exact: true }).fill('平台用户姓名');
@@ -185,7 +185,7 @@ test('platform directory edits local account profile without permission switches
   await page.getByRole('textbox', { name: '搜索用户' }).fill('平台用户姓名');
   await expect(table.getByRole('row')).toHaveCount(2);
   await page.screenshot({ path: '../../.tmp/fr624-platform-users.png' });
-  await page.getByRole('button', { name: 'Agent 会话', exact: true }).click();
+  await page.getByRole('button', { name: 'AI 工作台', exact: true }).click();
   await page.getByRole('button', { name: '工作区设置', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Git 作者' })).toHaveValue('平台用户姓名');
   await expect(page.getByRole('textbox', { name: 'Git 邮箱' })).toHaveValue('platform@example.test');

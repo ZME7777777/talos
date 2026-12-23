@@ -76,3 +76,18 @@ def test_memory_limit_units_parse():
     assert alerts._memory_limit_bytes("4g") == 4 * 1024**3
     assert alerts._memory_limit_bytes("garbage") is None
     assert alerts._memory_limit_bytes(4096) is None
+
+
+def test_alert_uses_talos_brand_once(monkeypatch):
+    posted = []
+
+    def post(self, url, *, json):
+        posted.append(json["content"]["text"])
+        return alerts.httpx.Response(
+            200, json={"code": 0}, request=alerts.httpx.Request("POST", url)
+        )
+
+    monkeypatch.setattr(alerts.httpx.Client, "post", post)
+    notifier = alerts.RuntimeUsageAlertNotifier(_settings(admin_alert_consecutive_samples=1))
+    notifier.evaluate(_observations(memory=3_900_000_000))
+    assert posted[0].splitlines()[0] == "【Talos 告警】RUNTIME fw-sbx-agent-demo 内存使用率偏高"

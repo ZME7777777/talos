@@ -100,7 +100,7 @@ case "$scope" in web|platform|runtime|other) ;; *)
   ;; esac
 
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || {
-  echo "Run this from inside the FlowWeave Git checkout." >&2
+  echo "Run this from inside the Talos Git checkout." >&2
   exit 1
 }
 [[ "$PWD" == "$repo_root" || "$PWD" == "$repo_root/"* ]] || {
@@ -223,5 +223,5 @@ Required next steps from AGENTS.md:
 2. Package source with 'git archive' from ${resolved_commit}; do not package this working tree. Use the verified build and image roots.
 3. Preserve the verified environment and Compose files, named volumes, and persistent workspaces.
 4. Never run 'docker compose down -v'. Update only affected services; platform and runtime changes run migration first. Only runtime scope recreates runtime-provider.
-5. Validate server health, prefixed API/static requests, the public FlowWeave page, deep Agent route, and FastGPT login.
+5. Validate server health, prefixed API/static requests, the public Talos page, deep Agent route, and FastGPT login.
 EOF

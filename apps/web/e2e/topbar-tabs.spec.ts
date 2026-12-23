@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const user = { id: 'topbar-user', username: 'flowweave', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
+const user = { id: 'topbar-user', username: 'talos', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
 const settings = ['environments', 'credentials', 'models', 'ldap-users'];
 const labels = ['终端环境', '认证管理', '供应商配置', '用户管理'];
 async function setup(page: Page, seed = true) {

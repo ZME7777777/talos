@@ -91,6 +91,9 @@ ZIP_MAX_DEPTH = 8
 CONFIG_MAX_BYTES = 1024 * 1024
 CONTEXT_ALLOWED_SUFFIXES = {".txt", ".md", ".markdown"}
 CONTEXT_BUNDLE_MANIFEST_NAMES = {
+    "talos-context.yaml",
+    "talos-context.yml",
+    "talos-context.json",
     "flowweave-context.yaml",
     "flowweave-context.yml",
     "flowweave-context.json",
@@ -1600,7 +1603,7 @@ def _simple_hook_capability(payload: CapabilityValidateWrite, content: bytes) ->
     if mode == "PROMPT":
         definition = {
             "type": "prompt",
-            "name": f"flowweave/{name}",
+            "name": f"talos/{name}",
             "command": "",
             "prompt": text,
             "timeout": 30,
@@ -1608,7 +1611,7 @@ def _simple_hook_capability(payload: CapabilityValidateWrite, content: bytes) ->
     else:
         definition = {
             "type": "script",
-            "name": f"flowweave/{name}",
+            "name": f"talos/{name}",
             "script": filename,
             "timeout": 30,
         }
@@ -1628,7 +1631,7 @@ def _simple_hook_capability(payload: CapabilityValidateWrite, content: bytes) ->
             {
                 "script_filename": filename,
                 "script_hash": hashlib.sha256(content).hexdigest(),
-                "package_format": "flowweave-hook-v2",
+                "package_format": "talos-hook-v2",
             }
         )
     return {

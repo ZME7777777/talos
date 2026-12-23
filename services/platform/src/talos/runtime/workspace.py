@@ -1715,8 +1715,8 @@ def _materialize_agent_workspace_capability_marketplace(
                 plugins.append({"name": plugin_ref, "source": f"./plugins/{plugin_ref}"})
     manifest = {
         "name": marketplace_name,
-        "owner": {"name": "FlowWeave"},
-        "description": "FlowWeave governed conversation capabilities",
+        "owner": {"name": "Talos"},
+        "description": "Talos governed conversation capabilities",
         "plugins": plugins,
     }
     _atomic_write(

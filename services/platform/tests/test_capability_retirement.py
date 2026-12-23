@@ -75,7 +75,7 @@ def test_simple_prompt_hook_compiles_to_native_openhands_config() -> None:
             "hooks": [
                 {
                     "type": "prompt",
-                    "name": "flowweave/terminal-review",
+                    "name": "talos/terminal-review",
                     "command": "",
                     "prompt": "Reject unsafe terminal actions.\n",
                     "timeout": 30,
@@ -127,6 +127,8 @@ def test_simple_script_hook_retains_script_digest() -> None:
 
     config = preview["capabilities"][0]["normalized_config"]
     assert config["execution_mode"] == "SCRIPT"
+    assert config["stop"][0]["hooks"][0]["name"] == "talos/stop-audit"
+    assert config["package_format"] == "talos-hook-v2"
     assert config["script_filename"] == "check.sh"
     assert config["script_hash"] == hashlib.sha256(content).hexdigest()
     assert config["stop"][0]["hooks"][0]["type"] == "script"

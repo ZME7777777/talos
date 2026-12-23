@@ -1,5 +1,25 @@
 import type { AgentSessionMcpReadiness } from '../types';
 
+// Only project the platform's reserved MCP keys. Keep native tool names,
+// frozen configuration and user-defined server names intact.
+const platformMcpKeys = new Set([
+  'flowweave-reference-history', 'flowweave-personal-memory',
+  'flowweave-case-context', 'flowweave-case-flows', 'flowweave-case-materials',
+  'flowweave-response-triage', 'flowweave-response-handler',
+]);
+
+export function isPlatformMcp(item: { capability_type: string; capability_key: string }): boolean {
+  return item.capability_type === 'MCP' && platformMcpKeys.has(item.capability_key);
+}
+
+export function mcpDisplayName(key: string): string {
+  return platformMcpKeys.has(key) ? key.replace(/^flowweave-/, 'talos-') : key;
+}
+
+export function capabilityDisplayName(item: { capability_type: string; capability_key: string }): string {
+  return item.capability_type === 'MCP' ? mcpDisplayName(item.capability_key) : item.capability_key;
+}
+
 export function mcpConnectionLabel(result?: AgentSessionMcpReadiness): string {
   if (!result) return '未测试';
   if (result.state === 'READY') return '已连接';

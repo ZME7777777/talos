@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const now = '2026-09-01T00:00:00Z';
-const user = { id: 'ime-user', username: 'flowweave', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
+const user = { id: 'ime-user', username: 'talos', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
 const workspace = { id: 'ime-workspace', display_name: '输入法工作区', desired_state: 'RUNNING', updated_at: now };
 const conversation = { id: 'ime-conversation', display_title: '检查工作目录', title_state: 'MANUAL', lifecycle: 'ACTIVE', streaming_callback_ready: true, write_available: true, execution_status: 'idle', created_at: now, updated_at: now };
 

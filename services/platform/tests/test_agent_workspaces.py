@@ -158,7 +158,7 @@ def test_git_history_returns_reusable_object_ids_for_every_log_record(tmp_path):
         )
 
     git("init")
-    git("config", "user.name", "FlowWeave Test")
+    git("config", "user.name", "Talos Test")
     git("config", "user.email", "test@example.invalid")
     messages = [
         "revision 0",
@@ -171,7 +171,7 @@ def test_git_history_returns_reusable_object_ids_for_every_log_record(tmp_path):
         git("commit", "-m", message)
 
     history = workspace.git_log(
-        tmp_path,
+        repository,
         "/runtime/workspace/project",
         ("/runtime/workspace/project",),
         "/runtime/workspace/project",
@@ -181,7 +181,7 @@ def test_git_history_returns_reusable_object_ids_for_every_log_record(tmp_path):
     for item in history["commits"]:
         assert item["id"] == item["id"].strip()
         details = workspace.git_commit(
-            tmp_path,
+            repository,
             "/runtime/workspace/project",
             ("/runtime/workspace/project",),
             "/runtime/workspace/project",
@@ -196,7 +196,7 @@ def test_git_history_returns_reusable_object_ids_for_every_log_record(tmp_path):
         assert details["files"]
         assert details["files"][0]["path"] == "history.txt"
         diff = workspace.git_file_diff(
-            tmp_path,
+            repository,
             "/runtime/workspace/project",
             ("/runtime/workspace/project",),
             "/runtime/workspace/project",
@@ -220,7 +220,7 @@ def test_git_commit_diff_streams_pages_and_rejects_cursor_reuse(tmp_path, monkey
         return result.stdout.strip()
 
     git("init")
-    git("config", "user.name", "FlowWeave Test")
+    git("config", "user.name", "Talos Test")
     git("config", "user.email", "test@example.invalid")
     (repository / "large.txt").write_text("base\n")
     git("add", "large.txt")
@@ -290,7 +290,7 @@ def test_git_history_marks_commits_ahead_of_the_upstream_branch(tmp_path):
         ).stdout.strip()
 
     git("init", "--initial-branch=main")
-    git("config", "user.name", "FlowWeave Test")
+    git("config", "user.name", "Talos Test")
     git("config", "user.email", "test@example.invalid")
     (repository / "history.txt").write_text("pushed\n")
     git("add", "history.txt")
@@ -325,7 +325,7 @@ def test_git_history_does_not_guess_unpushed_commits_without_upstream(tmp_path):
     repository.mkdir()
     subprocess.run(["git", "-C", str(repository), "init"], check=True, capture_output=True)
     subprocess.run(
-        ["git", "-C", str(repository), "config", "user.name", "FlowWeave Test"],
+        ["git", "-C", str(repository), "config", "user.name", "Talos Test"],
         check=True,
     )
     subprocess.run(
@@ -368,7 +368,7 @@ def test_git_sync_updates_the_origin_tracking_reference(tmp_path):
     subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
     repository.mkdir()
     git(repository, "init", "--initial-branch=main")
-    git(repository, "config", "user.name", "FlowWeave Test")
+    git(repository, "config", "user.name", "Talos Test")
     git(repository, "config", "user.email", "test@example.invalid")
     git(repository, "remote", "add", "origin", str(remote))
     (repository / "history.txt").write_text("base\n")
@@ -382,7 +382,7 @@ def test_git_sync_updates_the_origin_tracking_reference(tmp_path):
         check=True,
         capture_output=True,
     )
-    git(upstream_clone, "config", "user.name", "FlowWeave Test")
+    git(upstream_clone, "config", "user.name", "Talos Test")
     git(upstream_clone, "config", "user.email", "test@example.invalid")
     (upstream_clone / "history.txt").write_text("remote revision\n")
     git(upstream_clone, "add", "history.txt")
@@ -430,7 +430,7 @@ def test_git_working_changes_separate_staged_unstaged_and_untracked_files(tmp_pa
         )
 
     git("init")
-    git("config", "user.name", "FlowWeave Test")
+    git("config", "user.name", "Talos Test")
     git("config", "user.email", "test@example.invalid")
     (repository / "staged.txt").write_text("base staged\n")
     (repository / "unstaged.txt").write_text("base unstaged\n")
@@ -493,7 +493,7 @@ def test_git_working_changes_separate_staged_unstaged_and_untracked_files(tmp_pa
 
     with pytest.raises(DomainError, match="不属于所选本地改动"):
         workspace.git_working_file_diff(
-            tmp_path,
+            repository,
             "/runtime/workspace/project",
             ("/runtime/workspace/project",),
             "/runtime/workspace/project",
@@ -2882,9 +2882,16 @@ def test_agent_workspace_accepts_user_root_attachment_paths():
 
 
 def test_agent_workspace_multi_directory_files_are_scoped_and_frozen(settings, db_session_factory):
-    with settings_context(settings), db_session_factory() as db, runtime_context(MockRuntime()):
+    with (
+        tenant_user(TALOS_USER_ID),
+        settings_context(settings),
+        db_session_factory() as db,
+        runtime_context(MockRuntime()),
+    ):
         item = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, item)
+        project_root = _agent_project_root(settings, db, item) / "users" / TALOS_USER_ID
+        project_root.mkdir(parents=True, exist_ok=True)
+        runtime_root = f"/runtime/workspace/project/users/{TALOS_USER_ID}"
         for name in ("service-a", "service-b", "service-c"):
             (project_root / name).mkdir()
             (project_root / name / f"{name}.txt").write_text(name)
@@ -2905,9 +2912,9 @@ def test_agent_workspace_multi_directory_files_are_scoped_and_frozen(settings, d
             [
                 "git",
                 "-c",
-                "user.name=FlowWeave Test",
+                "user.name=Talos Test",
                 "-c",
-                "user.email=flowweave@example.test",
+                "user.email=talos@example.test",
                 "commit",
                 "-m",
                 "initial",
@@ -2926,39 +2933,40 @@ def test_agent_workspace_multi_directory_files_are_scoped_and_frozen(settings, d
         directory = work_directories.create_work_directory(
             db, item.id, "跨服务", ("service-a", "service-b")
         )
-        details = workspace.details(db, item.id, work_directory_id=directory["id"])
+        details = workspace.details(db, item.id, work_directory_id=directory["id"], full_index=True)
         assert details["scope"] == {
             "kind": "WORK_DIRECTORY",
             "id": directory["id"],
             "display_name": "跨服务",
         }
-        assert details["working_directory"] == "/runtime/workspace/project"
+        assert details["working_directory"] == runtime_root
         visible_paths = {entry["path"] for entry in details["files"]}
         assert visible_paths == {
-            "/runtime/workspace/project/service-a",
-            "/runtime/workspace/project/service-a/service-a.txt",
-            "/runtime/workspace/project/service-b",
-            "/runtime/workspace/project/service-b/service-b.txt",
+            f"{runtime_root}/service-a",
+            f"{runtime_root}/service-a/service-a.txt",
+            f"{runtime_root}/service-b",
+            f"{runtime_root}/service-b/service-b.txt",
         }
-        assert details["repositories"][0]["branch"] == "main"
-        assert len(details["repositories"][0]["head"]) == 40
-        assert details["repositories"][0]["remote"] == ("ssh://git.example.test/product.git")
+        repositories = workspace.git_repositories(db, item.id, work_directory_id=directory["id"])
+        assert repositories[0]["branch"] == "main"
+        assert len(repositories[0]["head"]) == 40
+        assert repositories[0]["remote"] == ("ssh://git.example.test/product.git")
         _, _, terminal_directory, _ = workspace.terminal_details(
             db, item.id, work_directory_id=directory["id"]
         )
-        assert terminal_directory == "/runtime/workspace/project"
+        assert terminal_directory == runtime_root
         assert (
             workspace.download(
                 db,
                 item.id,
-                "/runtime/workspace/project/service-a/service-a.txt",
+                f"{runtime_root}/service-a/service-a.txt",
                 work_directory_id=directory["id"],
             ).content
             == b"service-a"
         )
         for denied in (
-            "/runtime/workspace/project/service-c/service-c.txt",
-            "/runtime/workspace/project/outside.txt",
+            f"{runtime_root}/service-c/service-c.txt",
+            f"{runtime_root}/outside.txt",
         ):
             with pytest.raises(DomainError, match="当前工作目录范围"):
                 workspace.download(db, item.id, denied, work_directory_id=directory["id"])
@@ -2971,7 +2979,7 @@ def test_agent_workspace_multi_directory_files_are_scoped_and_frozen(settings, d
             workspace_id=item.id,
             runtime_session_id=runtime.id,
             work_directory_version_id=directory["current_version"]["id"],
-            working_directory="/runtime/workspace/project",
+            working_directory=runtime_root,
             openhands_conversation_id="11111111-1111-4111-8111-111111111111",
             create_idempotency_key="frozen-multi-directory",
             lifecycle="ACTIVE",
@@ -2981,16 +2989,16 @@ def test_agent_workspace_multi_directory_files_are_scoped_and_frozen(settings, d
         work_directories.update_work_directory(
             db, item.id, directory["id"], display_name=None, selected_paths=("service-c",)
         )
-        frozen = workspace.details(db, item.id, binding_id=binding.id)
+        frozen = workspace.details(db, item.id, binding_id=binding.id, full_index=True)
         frozen_paths = {entry["path"] for entry in frozen["files"]}
-        assert "/runtime/workspace/project/service-a/service-a.txt" in frozen_paths
-        assert "/runtime/workspace/project/service-b/service-b.txt" in frozen_paths
-        assert "/runtime/workspace/project/service-c/service-c.txt" not in frozen_paths
+        assert f"{runtime_root}/service-a/service-a.txt" in frozen_paths
+        assert f"{runtime_root}/service-b/service-b.txt" in frozen_paths
+        assert f"{runtime_root}/service-c/service-c.txt" not in frozen_paths
         with pytest.raises(DomainError, match="当前工作目录范围"):
             workspace.download(
                 db,
                 item.id,
-                "/runtime/workspace/project/service-c/service-c.txt",
+                f"{runtime_root}/service-c/service-c.txt",
                 binding_id=binding.id,
             )
 

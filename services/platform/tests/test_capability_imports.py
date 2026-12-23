@@ -124,8 +124,9 @@ def test_context_import_persists_explicit_title_description_and_readonly_source(
     }
 
 
+@pytest.mark.parametrize("prefix", ["talos", "flowweave"])
 def test_context_bundle_import_generates_deterministic_manifest_and_readable_source(
-    client, db_session_factory
+    client, db_session_factory, prefix
 ):
     payload = {
         "capability_type": "CONTEXT",
@@ -137,7 +138,7 @@ def test_context_bundle_import_generates_deterministic_manifest_and_readable_sou
                 "ai-context/README.md": "# 总览\n所有文档需要共同理解。\n",
                 "ai-context/01-系统边界.md": "# 系统边界\n保持控制面职责。\n",
                 "ai-context/AGENTS.md": "# 执行约束\n先验证再提交。\n",
-                "ai-context/flowweave-context.yaml": "entrypoint: ignored\n",
+                f"ai-context/{prefix}-context.yaml": "entrypoint: ignored\n",
             }
         ),
     }

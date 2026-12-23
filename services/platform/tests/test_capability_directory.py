@@ -299,9 +299,19 @@ def test_builtin_capabilities_can_be_hidden_and_the_total_follows(client, mcp_re
     assert all(not item["latest"]["is_builtin"] for item in hidden["items"])
 
 
-def test_hiding_builtin_applies_to_search_too(client, mcp_records):
+@pytest.mark.parametrize("term", ["Talos-reference", "flowweave-reference"])
+def test_builtin_search_preserves_native_key(client, mcp_records, term):
+    page = client.get(
+        "/api/v1/capability-directory",
+        params={"capability_type": "MCP", "q": term},
+    ).json()
+    assert _keys(page) == ["flowweave-reference-history"]
+
+
+@pytest.mark.parametrize("term", ["talos", "flowweave"])
+def test_hiding_builtin_applies_to_search_too(client, mcp_records, term):
     found = client.get(
         "/api/v1/capability-directory",
-        params={"capability_type": "MCP", "q": "flowweave", "include_builtin": "false"},
+        params={"capability_type": "MCP", "q": term, "include_builtin": "false"},
     ).json()
     assert found["total"] == 0 and found["items"] == []

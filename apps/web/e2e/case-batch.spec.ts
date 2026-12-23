@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const user = { id: 'case-batch-user', username: 'flowweave', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
+const user = { id: 'case-batch-user', username: 'talos', role: 'SUPER_ADMIN', is_super_admin: true, can_use_agent_sessions: true };
 const mk = (id: string, name: string) => ({ id, name, objective: '', description: '', materials: [], work_directory_id: null, state: 'DRAFT', row_version: 1, stages: [], flow_run_ids: [], tasks: [], control_plans: [], decision_proposals: [], feedback_deliveries: [], control_rounds: [], created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
 
 test('case list supports batch copy, export and delete', async ({ page }) => {

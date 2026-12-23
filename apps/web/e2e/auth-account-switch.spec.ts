@@ -2,14 +2,14 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 type MockUser = {
   id: string;
-  username: 'flowweave' | 'user';
+  username: 'talos' | 'user';
   role: 'SUPER_ADMIN' | 'USER';
   is_super_admin: boolean;
 };
 
 const admin: MockUser = {
   id: '00000000-0000-0000-0000-000000000001',
-  username: 'flowweave',
+  username: 'talos',
   role: 'SUPER_ADMIN',
   is_super_admin: true,
 };
@@ -55,7 +55,7 @@ test('switching accounts immediately replaces isolated Agent session state', asy
     }
     if (path.endsWith('/auth/login') && request.method() === 'POST') {
       const payload = request.postDataJSON() as { username: MockUser['username'] };
-      currentUser = payload.username === 'flowweave' ? admin : ordinaryUser;
+      currentUser = payload.username === 'talos' ? admin : ordinaryUser;
       return json(route, currentUser);
     }
     if (path.endsWith('/auth/logout') && request.method() === 'POST') {
@@ -75,7 +75,7 @@ test('switching accounts immediately replaces isolated Agent session state', asy
     }
     if (path.endsWith('/conversations') && request.method() === 'GET') {
       conversationRequests.push(currentUser?.username ?? 'anonymous');
-      return json(route, { items: currentUser?.username === 'flowweave' ? [{
+      return json(route, { items: currentUser?.username === 'talos' ? [{
         id: 'admin-conversation',
         display_title: '管理员专属会话',
         title_state: 'MANUAL',
@@ -118,13 +118,17 @@ test('switching accounts immediately replaces isolated Agent session state', asy
   await expect(page.getByText('管理员专属会话', { exact: true })).toHaveCount(0);
   await expect.poll(() => conversationRequests).toEqual(['user']);
   await page.getByRole('button', { name: '收起工作区 根工作区', exact: true }).click();
+  await expect(page.getByRole('button', { name: '展开工作区 根工作区', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(id => localStorage.getItem(
+    `talos:sidebar-collapse:v1:${id}:agent-workspace:shared-default-workspace`,
+  ), ordinaryUser.id)).toContain('root');
 
   await logout(page);
-  await login(page, 'flowweave');
+  await login(page, 'talos');
   await expect(page.getByRole('button', { name: '管理员专属会话', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '管理员专属会话', exact: true }).click();
   await expect(page).toHaveURL(/\/agent\/conversations\/admin-conversation$/);
-  await expect.poll(() => conversationRequests).toEqual(['user', 'flowweave']);
+  await expect.poll(() => conversationRequests).toEqual(['user', 'talos']);
   await expect(page.getByRole('button', { name: '收起工作区 根工作区', exact: true })).toBeVisible();
 
   await page.evaluate(() => {
@@ -140,7 +144,7 @@ test('switching accounts immediately replaces isolated Agent session state', asy
 
   await expect(page).toHaveURL(/\/agent$/);
   await expect(page.getByText('管理员专属会话', { exact: true })).toHaveCount(0);
-  await expect.poll(() => conversationRequests).toEqual(['user', 'flowweave', 'user']);
+  await expect.poll(() => conversationRequests).toEqual(['user', 'talos', 'user']);
   await expect(page.getByRole('button', { name: '展开工作区 根工作区', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
     const tools = sessionStorage.getItem('talos:agent-session-tools:agent-workspace:shared-default-workspace');

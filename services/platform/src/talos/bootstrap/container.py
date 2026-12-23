@@ -202,62 +202,62 @@ def build_container(settings: Settings, *, role: Literal["api", "worker"]) -> Co
     blocking_workers = settings.worker_concurrency if role == "worker" else blocking_capacity
     blocking_executor = ThreadPoolExecutor(
         max_workers=blocking_workers,
-        thread_name_prefix=f"flowweave-{role}-blocking",
+        thread_name_prefix=f"talos-{role}-blocking",
     )
     hydration_executor = (
         ThreadPoolExecutor(
             max_workers=hydration_capacity,
-            thread_name_prefix="flowweave-api-hydration",
+            thread_name_prefix="talos-api-hydration",
         )
         if hydration_capacity
         else blocking_executor
     )
     message_executor = (
-        ThreadPoolExecutor(max_workers=message_capacity, thread_name_prefix="flowweave-api-message")
+        ThreadPoolExecutor(max_workers=message_capacity, thread_name_prefix="talos-api-message")
         if message_capacity
         else blocking_executor
     )
     lifecycle_executor = (
         ThreadPoolExecutor(
-            max_workers=lifecycle_capacity, thread_name_prefix="flowweave-api-lifecycle"
+            max_workers=lifecycle_capacity, thread_name_prefix="talos-api-lifecycle"
         )
         if lifecycle_capacity
         else blocking_executor
     )
     auxiliary_executor = ThreadPoolExecutor(
         max_workers=settings.auxiliary_task_worker_concurrency,
-        thread_name_prefix=f"flowweave-{role}-auxiliary",
+        thread_name_prefix=f"talos-{role}-auxiliary",
     )
     admin_executor = ThreadPoolExecutor(
         max_workers=1,
-        thread_name_prefix=f"flowweave-{role}-admin",
+        thread_name_prefix=f"talos-{role}-admin",
     )
     poll_executor = ThreadPoolExecutor(
         max_workers=settings.runtime_poll_worker_concurrency,
-        thread_name_prefix=f"flowweave-{role}-runtime-poll",
+        thread_name_prefix=f"talos-{role}-runtime-poll",
     )
     history_read_executor = ThreadPoolExecutor(
         max_workers=settings.history_read_pool_size,
-        thread_name_prefix=f"flowweave-{role}-history-read",
+        thread_name_prefix=f"talos-{role}-history-read",
     )
     workspace_executor = (
         ThreadPoolExecutor(
-            max_workers=workspace_capacity, thread_name_prefix="flowweave-api-workspace"
+            max_workers=workspace_capacity, thread_name_prefix="talos-api-workspace"
         )
         if workspace_capacity
         else history_read_executor
     )
     terminal_stream_executor = ThreadPoolExecutor(
         max_workers=settings.terminal_stream_pool_size,
-        thread_name_prefix=f"flowweave-{role}-terminal-stream",
+        thread_name_prefix=f"talos-{role}-terminal-stream",
     )
     terminal_control_executor = ThreadPoolExecutor(
         max_workers=settings.terminal_stream_pool_size,
-        thread_name_prefix=f"flowweave-{role}-terminal-control",
+        thread_name_prefix=f"talos-{role}-terminal-control",
     )
     blocking_control_executor = ThreadPoolExecutor(
         max_workers=1,
-        thread_name_prefix=f"flowweave-{role}-runtime-control",
+        thread_name_prefix=f"talos-{role}-runtime-control",
     )
     history_slots = asyncio.Semaphore(settings.history_read_pool_size)
     blocking_slots = asyncio.Semaphore(blocking_workers)

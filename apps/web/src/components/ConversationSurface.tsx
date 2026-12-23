@@ -7,6 +7,7 @@ import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation
 import { api, artifactContentUrl } from '../api/client';
 import { SubagentAvatar } from './SubagentAvatar';
 import { FileTypeIcon } from './FileTypeIcon';
+import { mcpDisplayName } from './mcp-connection';
 import { ConversationTextReveal } from './ConversationTextReveal';
 import { useEscapeClose } from './useEscapeClose';
 import { subagentAvatarSlotForEvent, subagentAvatarSlots, type SubagentAvatarSlot } from '../utils/subagentAvatar';
@@ -1270,7 +1271,7 @@ function mcpServerLabel(toolName?: string): string | undefined {
   const raw = toolName?.trim().replace(/^mcp[_:]+/i, '');
   if (!raw) return undefined;
   const server = /^([^._:]+?)(?:__|[._:]|_)(?=.)/.exec(raw)?.[1];
-  return server || undefined;
+  return server ? mcpDisplayName(server) : undefined;
 }
 
 function toolVisualPresentation(eventName: string, toolName?: string): ToolVisualKind {

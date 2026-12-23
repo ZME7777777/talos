@@ -129,7 +129,7 @@ Session 的发布入口恢复同一版本，已生成且身份匹配的最终镜
    `running`／`starting`／`executing`／`stopping` 任一存在时不得切换；等待安全窗口后再次检查。
    保存原 binding／conversation 身份、持久挂载和恢复验证锚点，并在 Windows 主机保护原生持久状态备份。
 4. 确认平台配置的 Agent Runtime 镜像引用已经解析到目标 digest 后，使用平台正式 replacement：
-   `flowweave agent runtime-replace <workspace-id> -H 'Idempotency-Key: <本次唯一值>'`。
+   `talos agent runtime-replace <workspace-id> -H 'Idempotency-Key: <本次唯一值>'`。
    先 `--dry-run` 核对请求；异步受理后轮询既有 Runtime，不重复提交，也不手工删除容器、
    清空目录或修改数据库 generation。沿用原 Workspace、原生 Conversation 持久状态和 Secret Reference。
 5. 验收新的 active generation：实际容器 image digest、四包版本、`/server_info.build_git_sha`、

@@ -19,7 +19,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/maintain-remote-docker-retention.sh --config <local-env-file> [options]
 
-Default mode is read-only: it inventories the configured FlowWeave production host
+Default mode is read-only: it inventories the configured Talos production host
 and prints image IDs that are safe candidates under the retention policy.
 
 Options:
@@ -113,7 +113,7 @@ set -euo pipefail
 readonly repos=(flowweave-platform flowweave-web)
 declare -A protected=()
 declare -A current_ids=()
-declare -A known_flowweave_ids=()
+declare -A known_talos_ids=()
 declare -A candidate_ids=()
 declare -A candidate_tags=()
 declare -A seen_rollback_ids=()
@@ -149,7 +149,7 @@ for repo in "${repos[@]}"; do
   mapfile -t repo_rows < <(docker image ls --no-trunc --format '{{.Repository}}|{{.Tag}}|{{.ID}}' "$repo" | awk -F'|' -v repo="$repo" '$1 == repo && $2 != "<none>"')
   for row in "${repo_rows[@]}"; do
     IFS='|' read -r _ tag image_id <<<"$row"
-    known_flowweave_ids[$image_id]=1
+    known_talos_ids[$image_id]=1
     if [[ $tag == *rollback* ]]; then
       created=$(docker image inspect --format '{{.Created}}' "$image_id")
       printf '%s|%s|%s|%s\n' "$created" "$repo" "$tag" "$image_id"
@@ -175,7 +175,7 @@ for repo in "${repos[@]}"; do
 done
 rm -f /tmp/flowweave-rollback-images.$$.txt
 
-for image_id in "${!known_flowweave_ids[@]}"; do
+for image_id in "${!known_talos_ids[@]}"; do
   [[ -n ${protected[$image_id]:-} ]] && continue
 
   # Only delete historical image IDs whose complete tag set belongs

@@ -53,7 +53,7 @@ _GHCR_TLS_TIMEOUT = re.compile(
     r"|tls handshake timeout.{0,400}(?:ghcr\.io|github\.com)",
     re.IGNORECASE | re.DOTALL,
 )
-_TERMINAL_PROMPT = r"flowweave@\h:\w\$ "
+_TERMINAL_PROMPT = r"talos@\h:\w\$ "
 _TERMINAL_SHELL_SCRIPT = (
     'export NPM_CONFIG_PREFIX="${NPM_CONFIG_PREFIX:-$HOME/.local}"; '
     'export PATH="$NPM_CONFIG_PREFIX/bin:$PATH"; '

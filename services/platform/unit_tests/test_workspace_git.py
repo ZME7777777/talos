@@ -38,7 +38,7 @@ def repository(tmp_path):
     repo = tmp_path / "project"
     repo.mkdir()
     git(repo, "init", "--initial-branch=main")
-    git(repo, "config", "user.name", "FlowWeave Test")
+    git(repo, "config", "user.name", "Talos Test")
     git(repo, "config", "user.email", "test@example.invalid")
     (repo / "file.txt").write_text("main\n")
     git(repo, "add", ".")
@@ -75,7 +75,7 @@ def test_git_commit_diff_streams_bounded_pages_with_signed_cursors(tmp_path, mon
     repository = user_root / "repo"
     repository.mkdir(parents=True)
     git(repository, "init", "--initial-branch=main")
-    git(repository, "config", "user.name", "FlowWeave Test")
+    git(repository, "config", "user.name", "Talos Test")
     git(repository, "config", "user.email", "test@example.invalid")
     (repository / "large.txt").write_text("base\n")
     git(repository, "add", ".")

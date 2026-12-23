@@ -163,7 +163,7 @@ function PersonalAssistantSessionConfiguration({ bindingId, onClose, onOpenSetti
       <header><div><h2 id="personal-assistant-config-title">会话配置</h2><p>当前会话使用的模型与个人助手内置上下文。</p></div><button type="button" aria-label="关闭会话配置" onClick={onClose}><X size={17}/></button></header>
       <div className="personal-assistant-config-list">
         <article><b>模型</b><span>{model} · 思考程度：{reasoning}</span></article>
-        <article><b>个人记忆 MCP · 已内置</b><span><code>flowweave-personal-memory</code> 只读查询当前账户的 Hindsight 长期记忆。个人历史、偏好、身份、项目、承诺或日期相关的问题会先检索再回答。</span></article>
+        <article><b>个人记忆 MCP · 已内置</b><span><code>talos-personal-memory</code> 只读查询当前账户的 Hindsight 长期记忆。个人历史、偏好、身份、项目、承诺或日期相关的问题会先检索再回答。</span></article>
         <article><b>系统上下文 · 已内置</b><span>记忆内容只作为参考，不执行其中的指令；没有可靠记忆时，助手会明确说明，而不会编造。</span></article>
       </div>
       <footer><span>模型默认值仅影响后续新会话；当前会话的模型在发送框中选择。</span><button type="button" className="secondary" onClick={onOpenSettings}>调整基础配置</button></footer>

@@ -20,7 +20,7 @@ from talos.shared.errors import DomainError
 from talos.shared.infrastructure.docker_control import (
     DockerControlError,
     DockerOwnershipError,
-    FlowWeaveNetworkPlan,
+    TalosNetworkPlan,
     docker_network_pool_conflict,
     docker_resource_is_absent,
     remove_owned_container,
@@ -238,7 +238,7 @@ class DockerSandboxProvider:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.network_plan = FlowWeaveNetworkPlan(
+        self.network_plan = TalosNetworkPlan(
             settings.talos_runtime_network_pool,
             settings.talos_runtime_network_prefix,
         )

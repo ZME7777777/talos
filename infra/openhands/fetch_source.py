@@ -68,7 +68,7 @@ def _load_lock(path: Path) -> dict[str, Any]:
     ):
         raise RuntimeError("invalid fork commit")
     if lock["source_kind"] == "flowweave_fork" and fork_commit != lock["source_commit"]:
-        raise RuntimeError("a FlowWeave fork lock must identify its exact fork commit")
+        raise RuntimeError("a Talos fork lock must identify its exact fork commit")
     if lock["source_kind"] != "flowweave_fork" and fork_commit is not None:
         raise RuntimeError("non-fork bootstrap input cannot claim a fork commit")
     return lock

@@ -9,7 +9,7 @@ from typing import Any
 
 from talos.runtime.base import RuntimeEventBatch, RuntimeInputReadiness, RuntimeResult
 
-_logger = logging.getLogger("flowweave.agent_conversation_diagnostics")
+_logger = logging.getLogger("talos.agent_conversation_diagnostics")
 _HEARTBEAT_SECONDS = 60.0
 _MAX_TRACKED_SNAPSHOTS = 2048
 _ALLOWED_TRIGGERS = frozenset({

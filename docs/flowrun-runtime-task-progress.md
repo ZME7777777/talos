@@ -95,6 +95,20 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### TALOS-NAME-AUDIT 产品旧名复查 — DONE
+
+2026-12-23。依赖 TALOS-APPLY、TALOS-POLISH，均已完成。修正内置 MCP 的展示与搜索、
+个人助手会话配置、新终端提示符、监控和飞书告警、运维脚本、部署说明及测试样例。
+内置 MCP 仅按保留键映射展示名，搜索接受新旧名称。JSON、版本标识、认证、探针与权限
+校验继续使用原键。保留既有入口前缀，新旧图标请求均指向 Talos 资源。新导入的简单 Hook
+使用 talos 命名，Context 包兼容两种清单文件名。既有会话、冻结版本与持久资源未改写。
+告警规则名已更新，PromQL 沿用原指标。若外部按 alertname 路由，应用前需同步匹配条件。
+
+验证通过 19 项 Chromium 用例、107 项 Python 用例（含隔离 PostgreSQL 16 测试）、
+Web typecheck、目录查询 Pyright、脚本语法、配置解析、diff 和任务状态核对。
+已有 ESLint 8 个错误、4 个警告及 Ruff 2 个 UP038 与修改前一致。Alembic 唯一 head
+为 0234_personal_memory_connection_credential。未启动 Nginx 实例，未部署或迁移实际数据。
+
 ### TALOS-SKILL-SCOPE 仓库移除非项目 XXL-JOB 技能 — DONE
 
 2026-12-19。用户明确要求删除不属于 Talos 项目的 skills/hq-xxljob。

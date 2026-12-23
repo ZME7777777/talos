@@ -21,7 +21,7 @@ test('conversation management keeps the selected workspace and pagination in fix
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/auth/me')) return respond(route, {
-      id: 'conversation-manager', username: 'flowweave', role: 'USER', is_super_admin: false,
+      id: 'conversation-manager', username: 'talos', role: 'USER', is_super_admin: false,
       can_use_agent_sessions: true,
     });
     if (path.endsWith('/agent-workspaces/default')) return respond(route, workspace);

@@ -399,7 +399,7 @@ function PathTab({ item, artifactCounts, onUpdated, onOpenRecord }: { item: Case
       }}
       onDrop={event => {
         event.preventDefault();
-        if (draggingId && event.dataTransfer.getData('application/x-flowweave-case-stage') === draggingId) {
+        if (draggingId && event.dataTransfer.getData('application/x-talos-case-stage') === draggingId) {
           const bounds = event.currentTarget.getBoundingClientRect();
           reorder(draggingId, stage.id, event.clientY > bounds.top + bounds.height / 2);
         }
@@ -409,7 +409,7 @@ function PathTab({ item, artifactCounts, onUpdated, onOpenRecord }: { item: Case
       <article draggable={!pathLocked && !update.isPending && !adding} aria-label={`路径卡片 ${stage.name}`} aria-current={selectedStage?.id === stage.id ? 'true' : undefined} tabIndex={0}
         onClick={() => setSelectedStageId(stage.id)} onFocus={() => setSelectedStageId(stage.id)}
         onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); setSelectedStageId(stage.id); } }}
-        onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-flowweave-case-stage', stage.id); setDraggingId(stage.id); setStatus(''); }} onDragEnd={endDrag}>
+        onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-talos-case-stage', stage.id); setDraggingId(stage.id); setStatus(''); }} onDragEnd={endDrag}>
         <header><div className="case-card-title"><span className={`case-stage-state ${stage.current_execution_flow_run_id ? 'executing' : stage.state.toLowerCase()}`}>{stageExecutionLabel(stage)}</span><h3>{stage.name}</h3></div>
           <div className="scenario-card-actions"><button className="ghost case-drag-handle" aria-label={`调整顺序 ${stage.name}`} title="拖拽调整顺序，也可聚焦后按上下方向键" disabled={pathLocked || update.isPending || adding} onKeyDown={event => {
             if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;

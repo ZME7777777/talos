@@ -469,26 +469,31 @@ test('platform-managed MCP stays governance-visible, read-only, and testable', a
     document: {}, dependencies: {}, dependency_build_state: 'NOT_REQUIRED', dependency_build_error: null,
   };
   await mockRepository(page, 'capabilities', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([builtin]) }));
-  await page.unroute('**/api/v1/terminal-environments');
-  await page.route('**/api/v1/terminal-environments', route => route.fulfill({ json: [{ id: 'environment', name: '验证环境', description: '', row_version: 1, versions: [{ id: 'environment-v1', environment_id: 'environment', version_no: 1, description: '', state: 'READY', image_reference: 'runtime@sha256:test', image_digest: `sha256:${'1'.repeat(64)}`, base_image_reference: '', base_image_digest: '', runtime_capabilities: [], manifest: {}, run_reference_count: 0, reference_count: 0, created_at: '2026-10-01T00:00:00Z' }], active_sessions: [], created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' }] }));
+  await page.route('**/api/v1/capabilities/builtin-mcp-version/mcp-source', route => route.fulfill({
+    json: { content: JSON.stringify({ mcpServers: { [builtin.capability_key]: {} } }), mcp_scripts: [] },
+  }));
+  await page.route('**/api/v1/agent-workspaces/default', route => route.fulfill({ json: { id: 'test-workspace' } }));
   let probes = 0;
-  await page.route('**/api/v1/capabilities/builtin-mcp-version/mcp-probes', route => { probes += 1; return route.fulfill({ status: 201, json: { id: 'probe-1', capability_version_id: builtin.id, environment_version_id: 'environment-v1', validator: 'openhands-mcp-target-v1', status: 'PASSED', report: { connection_ok: true, tool_catalog: [{ name: 'read_referenced_conversation' }] }, created_at: '2026-10-30T00:00:00Z', completed_at: '2026-10-30T00:00:01Z' } }); });
+  await page.route('**/builtin-mcp-version/mcp-readiness', route => {
+    probes += 1;
+    return route.fulfill({ json: { state: 'READY', checked_at: new Date().toISOString(), tools: ['read_referenced_conversation'] } });
+  });
   await page.goto('/');
   await page.getByRole('button', { name: '能力仓库' }).click();
-  await page.getByRole('navigation', { name: '能力模块' }).getByRole('button', { name: /^MCP\s+1$/ }).click();
-  const row = page.locator('.capability-card').filter({ hasText: 'flowweave-reference-history' });
-  await expect(row).toBeVisible();
-  await expect(row.locator('input[type="checkbox"]')).toBeDisabled();
-  await expect(row.getByRole('button', { name: '编辑 MCP flowweave-reference-history' })).toHaveCount(0);
-  await row.getByRole('button', { name: 'MCP flowweave-reference-history' }).click();
-  const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitem', { name: /测试连接 · 未测试/ })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: '编辑' })).toHaveCount(0);
-  await menu.getByRole('menuitem', { name: /测试连接 · 未测试/ }).click();
-  await expect(page.getByRole('status')).toContainText('连接成功');
+  await page.getByRole('navigation', { name: '能力模块' }).getByRole('button', { name: /MCP/ }).click();
+  await page.getByRole('button', { name: '显示内置', exact: true }).click();
+  const row = page.locator('.capability-card').filter({ hasText: 'talos-reference-history' });
+  await expect(row).not.toContainText(builtin.capability_key);
+  await expect(row.getByRole('checkbox')).toBeEnabled();
+  await expect(row.getByRole('button', { name: /编辑|更多操作/ })).toHaveCount(0);
+  await row.getByRole('button', { name: '查看 MCP talos-reference-history', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'MCP talos-reference-history 详情' });
+  await expect(dialog.getByRole('button', { name: /编辑/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'JSON', exact: true }).click();
+  await expect(dialog.getByLabel('MCP 版本 JSON')).toContainText(builtin.capability_key);
+  await dialog.getByRole('button', { name: '测试连接', exact: true }).click();
+  await expect(dialog.getByText('read_referenced_conversation')).toBeVisible();
   expect(probes).toBe(1);
-  await row.getByRole('button', { name: 'MCP flowweave-reference-history' }).click();
-  await expect(page.getByRole('menu').getByRole('menuitem', { name: /测试连接 · 已连接 · 1 个工具/ })).toBeVisible();
 });
 
 
@@ -754,11 +759,12 @@ test('MCP builtins are read-only and version details create a new draft from a h
   await page.goto('/');
   await page.getByRole('button', { name: '能力仓库', exact: true }).click();
   await page.getByRole('navigation', { name: '能力模块' }).getByRole('button', { name: /MCP/ }).click();
-  const builtin = page.locator('.capability-card').filter({ hasText: 'flowweave-reference-history' });
+  await page.getByRole('button', { name: '显示内置', exact: true }).click();
+  const builtin = page.locator('.capability-card').filter({ hasText: 'talos-reference-history' });
   await expect(builtin.getByText('内置', { exact: true })).toBeVisible();
   await expect(builtin.getByRole('checkbox')).toBeEnabled();
   await expect(builtin.getByRole('button', { name: /更多操作/ })).toHaveCount(0);
-  await expect(builtin.getByRole('button', { name: '查看 MCP flowweave-reference-history', exact: true })).toBeEnabled();
+  await expect(builtin.getByRole('button', { name: '查看 MCP talos-reference-history', exact: true })).toBeEnabled();
   await builtin.getByRole('cell').nth(2).click(); await expect(builtin.getByRole('checkbox')).toBeChecked();
   await builtin.getByRole('checkbox').uncheck();
   await page.getByRole('button', { name: '全选当前模块', exact: true }).click();

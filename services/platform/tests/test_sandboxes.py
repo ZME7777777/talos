@@ -45,7 +45,7 @@ from talos.shared.errors import DomainError
 from talos.shared.infrastructure import docker_control
 from talos.shared.infrastructure.docker_control import (
     DockerOwnershipError,
-    FlowWeaveNetworkPlan,
+    TalosNetworkPlan,
     remove_owned_container,
     remove_owned_network,
     remove_owned_volume,
@@ -1156,8 +1156,8 @@ def test_runtime_network_plan_requires_distinct_control_and_runtime_ranges() -> 
         )
 
 
-def test_flowweave_network_plan_uses_deterministic_bounded_subnets() -> None:
-    plan = FlowWeaveNetworkPlan(IPv4Network("10.251.0.0/24"), 28)
+def test_talos_network_plan_uses_deterministic_bounded_subnets() -> None:
+    plan = TalosNetworkPlan(IPv4Network("10.251.0.0/24"), 28)
 
     candidates = plan.candidates("flow-run-1", max_attempts=3)
 

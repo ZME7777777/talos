@@ -22,7 +22,7 @@ class DockerOwnershipError(DockerControlError):
 
 
 @dataclass(frozen=True, slots=True)
-class FlowWeaveNetworkPlan:
+class TalosNetworkPlan:
     """Allocate bounded Talos-only subnets without using Docker defaults."""
 
     pool: IPv4Network

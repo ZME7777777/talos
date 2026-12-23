@@ -23,7 +23,7 @@ type OrganizationNode = LdapOrganization & {
   agentSessionUsers: number;
 };
 
-const PLATFORM_DIRECTORY = '__flowweave_platform__';
+const PLATFORM_DIRECTORY = '__talos_platform__';
 const EMPTY_PLATFORM_USERS: PlatformUser[] = [];
 type ManagedUser = LdapUser | PlatformUser;
 const isPlatformUser = (user: ManagedUser): user is PlatformUser => 'id' in user;

@@ -15,7 +15,7 @@ from talos.shared.application.dependency_builder import (
 from talos.shared.infrastructure.docker_control import (
     DockerControlError,
     EphemeralDockerLease,
-    FlowWeaveNetworkPlan,
+    TalosNetworkPlan,
     docker_network_pool_conflict,
     remove_owned_container,
     remove_owned_network,
@@ -57,7 +57,7 @@ class DockerDependencyBuilder:
         self.timeout_seconds = timeout_seconds
         self.cleanup_grace_seconds = cleanup_grace_seconds
         self.storage_size = storage_size
-        self.network_plan = FlowWeaveNetworkPlan(network_pool, network_prefix)
+        self.network_plan = TalosNetworkPlan(network_pool, network_prefix)
 
     def command(self, lease: EphemeralDockerLease) -> list[str]:
         return [

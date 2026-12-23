@@ -27,6 +27,7 @@ async function setup(page: Page, probe: (id: string) => Promise<unknown>, histor
   await page.goto('/');
   await page.getByRole('button', { name: '能力仓库', exact: true }).click();
   await page.getByRole('navigation', { name: '能力模块' }).getByRole('button', { name: /MCP/ }).click();
+  await page.getByRole('button', { name: '显示内置', exact: true }).click();
   await expect(page.locator('.capability-card')).toHaveCount(3);
   return calls;
 }
@@ -62,7 +63,7 @@ test('toolbar tests selected MCPs sequentially and preserves each tool catalog',
 
 test('testing all includes protected builtins without enabling deletion or editing', async ({ page }) => {
   const calls = await setup(page, async id => ready(id === 'mcp-2' ? ['read_referenced_conversation'] : []));
-  await expect(page.getByLabel('选择能力 flowweave-reference-history')).toBeEnabled();
+  await expect(page.getByLabel('选择能力 talos-reference-history')).toBeEnabled();
   await page.getByRole('button', { name: '测试全部 MCP', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '测试 MCP 连接', exact: true });
   await expect(dialog).toContainText('完成 · 3/3 已连接');
@@ -71,8 +72,8 @@ test('testing all includes protected builtins without enabling deletion or editi
   expect(calls).toEqual(['mcp-0', 'mcp-1', 'mcp-2']);
   await page.screenshot({ path: '../../.tmp/ops75/mcp-tests.png' });
   await dialog.getByRole('button', { name: '关闭连接测试' }).click();
-  await page.getByRole('button', { name: '查看 MCP flowweave-reference-history 的工具', exact: true }).click();
-  const details = page.getByRole('dialog', { name: 'MCP flowweave-reference-history 详情' });
+  await page.getByRole('button', { name: '查看 MCP talos-reference-history 的工具', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'MCP talos-reference-history 详情' });
   await expect(details).toContainText('支持分页、搜索');
   await expect(details.getByRole('button', { name: /基于 v2 编辑/ })).toHaveCount(0);
 });
@@ -122,7 +123,7 @@ test('builtins can be selected alone, in mixed selections and by select all, whi
   const calls = await setup(page, async () => ready());
   const deletes: string[] = [];
   page.on('request', request => { if (request.method() === 'DELETE') deletes.push(request.url()); });
-  const builtin = page.getByLabel('选择能力 flowweave-reference-history');
+  const builtin = page.getByLabel('选择能力 talos-reference-history');
   await builtin.check();
   await expect(page.getByRole('button', { name: '批量删除 (1)', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '测试连接 (1)', exact: true }).click();
@@ -149,8 +150,8 @@ test('builtin detail tests inline, prevents duplicate probes and updates the tab
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const calls = await setup(page, async () => { await gate; return ready(['read_referenced_conversation']); });
-  await page.getByRole('button', { name: '查看 MCP flowweave-reference-history', exact: true }).click();
-  const details = page.getByRole('dialog', { name: 'MCP flowweave-reference-history 详情' });
+  await page.getByRole('button', { name: '查看 MCP talos-reference-history', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'MCP talos-reference-history 详情' });
   await details.getByRole('button', { name: '测试连接', exact: true }).click();
   await expect.poll(() => calls).toEqual(['mcp-2']);
   await expect(details.getByRole('button', { name: '测试中…', exact: true })).toBeDisabled();
@@ -163,8 +164,8 @@ test('builtin detail tests inline, prevents duplicate probes and updates the tab
   await expect(details.getByRole('button', { name: '测试连接', exact: true })).toBeEnabled();
   await page.screenshot({ path: '../../.tmp/ops75/builtin-detail.png' });
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: '查看 MCP flowweave-reference-history', exact: true })).toBeFocused();
-  await expect(page.locator('.capability-card').filter({ hasText: 'flowweave-reference-history' })).toContainText('1 个工具');
+  await expect(page.getByRole('button', { name: '查看 MCP talos-reference-history', exact: true })).toBeFocused();
+  await expect(page.locator('.capability-card').filter({ hasText: 'talos-reference-history' })).toContainText('1 个工具');
 });
 
 test('detail tests selected historical version and replaces stale tool catalogs on failure and retry', async ({ page }) => {
@@ -172,8 +173,8 @@ test('detail tests selected historical version and replaces stale tool catalogs 
   const calls = await setup(page, async id => fail ? { state: 'UNAVAILABLE', error_kind: 'timeout', checked_at: '2026-10-29T09:00:00Z', tools: [] } : ready([id === 'builtin-old' ? 'old_tool' : 'current_tool']), [
     { ...items[2], id: 'builtin-old', revision_number: 1, is_latest: false },
   ]);
-  await page.getByRole('button', { name: '查看 MCP flowweave-reference-history', exact: true }).click();
-  const details = page.getByRole('dialog', { name: 'MCP flowweave-reference-history 详情' });
+  await page.getByRole('button', { name: '查看 MCP talos-reference-history', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'MCP talos-reference-history 详情' });
   await details.getByRole('button', { name: '测试连接', exact: true }).click();
   await expect(details).toContainText('current_tool');
   await details.getByRole('complementary').getByRole('button', { name: /v1/ }).click();
@@ -200,8 +201,8 @@ test('version changes and closing details cancel in-flight tests without publish
     if (id === 'mcp-2') await gate;
     return ready([id === 'mcp-2' ? 'late_tool' : 'history_tool']);
   }, [{ ...items[2], id: 'builtin-old', revision_number: 1, is_latest: false }]);
-  await page.getByRole('button', { name: '查看 MCP flowweave-reference-history', exact: true }).click();
-  const details = page.getByRole('dialog', { name: 'MCP flowweave-reference-history 详情' });
+  await page.getByRole('button', { name: '查看 MCP talos-reference-history', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'MCP talos-reference-history 详情' });
   await details.getByRole('button', { name: '测试连接', exact: true }).click();
   await expect.poll(() => calls).toEqual(['mcp-2']);
   await details.getByRole('complementary').getByRole('button', { name: /v1/ }).click();
@@ -222,7 +223,7 @@ test('version changes and closing details cancel in-flight tests without publish
   await page.keyboard.press('Escape');
   await aborted;
   finishClosed();
-  await page.getByRole('button', { name: '查看 MCP flowweave-reference-history', exact: true }).click();
+  await page.getByRole('button', { name: '查看 MCP talos-reference-history', exact: true }).click();
   await details.getByRole('button', { name: '工具能力', exact: true }).click();
   await expect(details.getByRole('status')).toHaveText('未测试');
   await expect(details).not.toContainText('closed_tool');

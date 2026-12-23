@@ -2006,7 +2006,7 @@ test('MCP event row shows its server name in full, joined to the icon', async ({
   // Icon and name are one unit; the name is complete (not clipped) and uses the tool accent.
   await expect(badge.locator('svg')).toBeVisible();
   const name = badge.locator(':scope > span');
-  await expect(name).toHaveText('flowweave-reference-history');
+  await expect(name).toHaveText('talos-reference-history');
   expect(await name.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await name.evaluate(element => getComputedStyle(element).textOverflow)).not.toBe('ellipsis');
   const colors = await badge.evaluate(element => ({
@@ -2202,7 +2202,7 @@ test('Sidebar chat keeps a selected conversation reference on its first message'
   // Dropped references can point to another binding and contain its title.
   await sidebarComposer.evaluate((element, target) => {
     const dataTransfer = new DataTransfer();
-    dataTransfer.setData('application/x-flowweave-conversation-reference', JSON.stringify(target));
+    dataTransfer.setData('application/x-talos-conversation-reference', JSON.stringify(target));
     element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
   }, { bindingId: other.id, eventId: 'other-reference-event', title: other.display_title });
   await sidebarPane.getByRole('button', { name: '定位引用来源会话', exact: true }).click();

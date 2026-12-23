@@ -10545,6 +10545,7 @@ def _gate_remediation_prompt(
     def output_issue(value: object) -> str:
         text = " ".join(str(value).split()).strip()
         for source, replacement in (
+            ("Talos", ""),
             ("FlowWeave", ""),
             ("平台", ""),
             ("门禁", "输出要求"),

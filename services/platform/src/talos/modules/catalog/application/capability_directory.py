@@ -10,6 +10,7 @@ from talos.modules.catalog.application.capability_repository import (
     builtin_capability_filter,
     list_versions,
 )
+from talos.modules.catalog.application.platform_capabilities import PLATFORM_MANAGED_CAPABILITY_KEYS
 from talos.shared.models import (
     CapabilityBlob,
     CapabilityCollection,
@@ -66,13 +67,22 @@ def list_directory(
         query = query.where(~builtin)
     if q.strip():
         needle = f"%{q.strip().replace('/', '//').replace('%', '/%').replace('_', '/_')}%"
-        query = query.where(
-            or_(
-                CapabilityPackage.capability_key.ilike(needle, escape="/"),
-                CapabilityPackage.description.ilike(needle, escape="/"),
-                CapabilityVersion.source_filename.ilike(needle, escape="/"),
-            )
-        )
+        matches = [
+            CapabilityPackage.capability_key.ilike(needle, escape="/"),
+            CapabilityPackage.description.ilike(needle, escape="/"),
+            CapabilityVersion.source_filename.ilike(needle, escape="/"),
+        ]
+        if capability_type == "MCP" and include_builtin:
+            # Search Talos display names before paging, preserving the frozen keys.
+            term = q.strip().casefold()
+            aliases = [
+                key
+                for key in PLATFORM_MANAGED_CAPABILITY_KEYS
+                if term in key.replace("flowweave-", "talos-", 1)
+            ]
+            if aliases:
+                matches.append(CapabilityPackage.capability_key.in_(aliases))
+        query = query.where(or_(*matches))
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     order = {
         "created_at": CapabilityVersion.created_at,

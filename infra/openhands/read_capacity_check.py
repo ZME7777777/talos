@@ -3,7 +3,7 @@
 Run inside the locked image with no host mounts, published ports, or external
 network. Fault injection changes only this test process, never installed source.
 The two-second target applies to deterministic native reads, not production LLM
-latency or the FlowWeave/PostgreSQL/browser end-to-end path.
+latency or the Talos/PostgreSQL/browser end-to-end path.
 """
 
 from __future__ import annotations

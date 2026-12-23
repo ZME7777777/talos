@@ -18,8 +18,8 @@
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | PostgreSQL 数据库和账号。局域网共享的开发主机应替换示例密码。 |
 | `CREDENTIALS_MASTER_KEY` | 加密保存的模型服务凭据主密钥；使用真实凭据时必须设置安全随机值。 |
 | `OPENHANDS_SESSION_API_KEY` | Runtime 会话访问密钥；必须替换示例值。 |
-| `TALOS_ADMIN_PASSWORD` / `TALOS_USER_PASSWORD` | 本地认证账号配置。LDAP 模式仍保留 `flowweave` 超级管理员密码；普通用户由 LDAP 验证。 |
-| `AUTH_PROVIDER` | `local`（默认）或 `ldap`。LDAP 模式下仅本地 `flowweave` 超级管理员可进入用户管理并授权目录用户。 |
+| `TALOS_ADMIN_PASSWORD` / `TALOS_USER_PASSWORD` | 本地认证账号配置。LDAP 模式仍保留 `talos` 超级管理员密码；普通用户由 LDAP 验证。 |
+| `AUTH_PROVIDER` | `local`（默认）或 `ldap`。LDAP 模式下仅本地 `talos` 超级管理员可进入用户管理并授权目录用户。 |
 | `LDAP_URL` / `LDAP_BASE_DN` | LDAP 服务地址和搜索根，必须通过受保护的部署配置显式提供，不设私有默认值。生产应优先使用 LDAPS 或启用 StartTLS。 |
 | `LDAP_SEARCH_BIND_DN` / `LDAP_SEARCH_BIND_PASSWORD` | 只读搜索账号。LDAP 模式必填；密码只能存放在受保护的部署 Secret 中。 |
 | `LDAP_USER_SEARCH_FILTER` / `LDAP_USER_LIST_FILTER` | 登录时按 `uid` 搜索的筛选器和用户管理页目录列表筛选器；前者必须包含 `{uid}`。 |

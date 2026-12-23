@@ -635,7 +635,7 @@ for (const host of ['workspace', 'node'] as const) {
     await pane.getByRole('textbox', { name: '子会话注释', exact: true }).fill('核对这个结果');
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
-      data.setData('application/x-flowweave-workspace-file-path', '/runtime/workspace/project/result.txt');
+      data.setData('application/x-talos-workspace-file-path', '/runtime/workspace/project/result.txt');
       return data;
     });
     await pane.locator('.agent-composer-input').dispatchEvent('drop', { dataTransfer: transfer });

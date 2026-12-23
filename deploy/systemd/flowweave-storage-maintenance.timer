@@ -1,6 +1,6 @@
 # Managed by FlowWeave storage maintenance installer; schema=1
 [Unit]
-Description=Daily FlowWeave release storage retention
+Description=Daily Talos release storage retention
 
 [Timer]
 OnCalendar=*-*-* 03:30:00 Asia/Shanghai

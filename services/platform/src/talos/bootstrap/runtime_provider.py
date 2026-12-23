@@ -76,15 +76,15 @@ _ADMIN_OBSERVABILITY_SERVICE_USAGE_WORKERS = 8
 _ADMIN_OBSERVABILITY_USAGE_BUDGET_SECONDS = 3.0
 _ADMIN_OBSERVABILITY_AGENT_WORKSPACE_USAGE_EXECUTOR = ThreadPoolExecutor(
     max_workers=_ADMIN_OBSERVABILITY_AGENT_WORKSPACE_USAGE_WORKERS,
-    thread_name_prefix="flowweave-admin-agent-workspace-usage",
+    thread_name_prefix="talos-admin-agent-workspace-usage",
 )
 _ADMIN_OBSERVABILITY_FLOW_RUN_USAGE_EXECUTOR = ThreadPoolExecutor(
     max_workers=_ADMIN_OBSERVABILITY_FLOW_RUN_USAGE_WORKERS,
-    thread_name_prefix="flowweave-admin-flow-run-usage",
+    thread_name_prefix="talos-admin-flow-run-usage",
 )
 _ADMIN_OBSERVABILITY_SERVICE_USAGE_EXECUTOR = ThreadPoolExecutor(
     max_workers=_ADMIN_OBSERVABILITY_SERVICE_USAGE_WORKERS,
-    thread_name_prefix="flowweave-admin-service-usage",
+    thread_name_prefix="talos-admin-service-usage",
 )
 
 logger = logging.getLogger(__name__)
@@ -93,11 +93,11 @@ logger = logging.getLogger(__name__)
 def _configure_runtime_provider_logging(level: str) -> None:
     """Emit provider lifecycle diagnostics independently of Uvicorn's logger tree."""
 
-    if not any(handler.get_name() == "flowweave-runtime-provider" for handler in logger.handlers):
+    if not any(handler.get_name() == "talos-runtime-provider" for handler in logger.handlers):
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
         handler.addFilter(SecretRedactionFilter())
-        handler.set_name("flowweave-runtime-provider")
+        handler.set_name("talos-runtime-provider")
         logger.addHandler(handler)
     logger.setLevel(level.upper())
     logger.propagate = False
@@ -1780,16 +1780,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # materially different latency and failure modes. Never run them through
     # asyncio's shared default executor.
     control_executor = ThreadPoolExecutor(
-        max_workers=2, thread_name_prefix="flowweave-runtime-provider-control"
+        max_workers=2, thread_name_prefix="talos-runtime-provider-control"
     )
     browser_executor = ThreadPoolExecutor(
-        max_workers=4, thread_name_prefix="flowweave-runtime-provider-browser"
+        max_workers=4, thread_name_prefix="talos-runtime-provider-browser"
     )
     build_executor = ThreadPoolExecutor(
-        max_workers=1, thread_name_prefix="flowweave-runtime-provider-build"
+        max_workers=1, thread_name_prefix="talos-runtime-provider-build"
     )
     observe_executor = ThreadPoolExecutor(
-        max_workers=2, thread_name_prefix="flowweave-runtime-provider-observe"
+        max_workers=2, thread_name_prefix="talos-runtime-provider-observe"
     )
 
     async def run_in_lane(

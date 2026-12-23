@@ -124,7 +124,7 @@ def assignments(values: list[str], option: str) -> list[tuple[str, str]]:
 
 
 def multipart_body(fields: list[str], files: list[str]) -> tuple[bytes, str, dict[str, Any]]:
-    boundary = f"----flowweave-{uuid.uuid4().hex}"
+    boundary = f"----talos-{uuid.uuid4().hex}"
     chunks: list[bytes] = []
     summary_files: list[dict[str, str]] = []
 

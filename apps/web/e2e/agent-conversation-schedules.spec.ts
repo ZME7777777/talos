@@ -1809,7 +1809,7 @@ for (const width of [1440, 1024]) {
     const overlay = main.locator('.agent-workbench-drop-overlay');
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
-      data.setData('application/x-flowweave-conversation-reference', JSON.stringify({ bindingId: 'reference-source', eventId: 'source-event', title: '拖入的会话' }));
+      data.setData('application/x-talos-conversation-reference', JSON.stringify({ bindingId: 'reference-source', eventId: 'source-event', title: '拖入的会话' }));
       return data;
     });
     await content.dispatchEvent('dragenter', { dataTransfer: transfer });
@@ -1832,7 +1832,7 @@ for (const width of [1440, 1024]) {
 
     const files = await page.evaluateHandle(() => {
       const data = new DataTransfer();
-      data.setData('application/x-flowweave-workspace-file-path', '/runtime/workspace/project/src/main.ts');
+      data.setData('application/x-talos-workspace-file-path', '/runtime/workspace/project/src/main.ts');
       return data;
     });
     await main.locator('.agent-workbench-header').dispatchEvent('dragenter', { dataTransfer: files });
@@ -3674,7 +3674,7 @@ test('launcher opens Git history without closing the workspace tools', async ({ 
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/repositories?**', route => json(route, { repositories: [repository] }));
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/log?**', route => json(route, {
     repository,
-    commits: [{ id: 'abcdef123456', short_id: 'abcdef123456', author: 'FlowWeave', date: now, subject: 'Initial commit' }],
+    commits: [{ id: 'abcdef123456', short_id: 'abcdef123456', author: 'Talos', date: now, subject: 'Initial commit' }],
   }));
 
   await page.goto('/agent/conversations/scheduled-conversation');
@@ -3687,7 +3687,7 @@ test('launcher opens Git history without closing the workspace tools', async ({ 
   await expect(page.getByRole('navigation', { name: 'Git 视图' }).getByRole('button', { name: '提交记录', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Initial commit', { exact: true })).toBeVisible();
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/commit?**', route => json(route, {
-    repository, commit: { id: 'abcdef123456', short_id: 'abcdef', author: 'FlowWeave', date: now, subject: 'Initial commit' }, files: [{ path: 'scripts/run.py', status: 'M' }],
+    repository, commit: { id: 'abcdef123456', short_id: 'abcdef', author: 'Talos', date: now, subject: 'Initial commit' }, files: [{ path: 'scripts/run.py', status: 'M' }],
   }));
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/diff?**', route => json(route, {
     path: 'scripts/run.py',
@@ -4559,7 +4559,7 @@ for (const unavailable of [false, true]) {
     });
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
-      data.setData('application/x-flowweave-conversation-reference', JSON.stringify({ bindingId: 'reference-source', eventId: 'sidebar-leaf-is-not-a-snippet', title: '引用来源会话' }));
+      data.setData('application/x-talos-conversation-reference', JSON.stringify({ bindingId: 'reference-source', eventId: 'sidebar-leaf-is-not-a-snippet', title: '引用来源会话' }));
       return data;
     });
     await page.locator('.agent-workbench-content').dispatchEvent('drop', { dataTransfer: transfer });
@@ -4661,7 +4661,7 @@ test('late history capability failure restores only its outgoing conversation dr
   });
   const transfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
-    data.setData('application/x-flowweave-conversation-reference', JSON.stringify({ bindingId: 'reference-source', eventId: '', title: '来源' }));
+    data.setData('application/x-talos-conversation-reference', JSON.stringify({ bindingId: 'reference-source', eventId: '', title: '来源' }));
     return data;
   });
   await page.locator('.agent-workbench-content').dispatchEvent('drop', { dataTransfer: transfer });
@@ -6186,7 +6186,7 @@ test('invalid Mermaid stays inside its message and draft reference retries keep 
   await input.fill('总结一下这个会话的内容。');
   const transfer = await page.evaluateHandle(() => {
     const data = new DataTransfer();
-    data.setData('application/x-flowweave-conversation-reference', JSON.stringify({ bindingId: 'scheduled-conversation', eventId: '', title: '日报会话' }));
+    data.setData('application/x-talos-conversation-reference', JSON.stringify({ bindingId: 'scheduled-conversation', eventId: '', title: '日报会话' }));
     return data;
   });
   await input.dispatchEvent('drop', { dataTransfer: transfer });

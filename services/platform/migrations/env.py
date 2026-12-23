@@ -31,7 +31,7 @@ config = context.config
 settings = Settings()
 database_url = config.attributes.get("database_url", settings.database_url)
 if not str(database_url).startswith("postgresql+psycopg://"):
-    raise RuntimeError("FlowWeave migrations support PostgreSQL through psycopg only")
+    raise RuntimeError("Talos migrations support PostgreSQL through psycopg only")
 config.set_main_option("sqlalchemy.url", str(database_url))
 if config.config_file_name:
     fileConfig(config.config_file_name)
@@ -79,7 +79,7 @@ def _bridge_legacy_runtime_lineage(connection) -> None:
         if not required_tables <= tables or forbidden_tables & tables:
             raise RuntimeError(
                 "legacy Runtime revision 0054_binding_schema does not match the supported "
-                "FlowWeave schema; restore a supported backup before upgrading"
+                "Talos schema; restore a supported backup before upgrading"
             )
 
         connection.execute(

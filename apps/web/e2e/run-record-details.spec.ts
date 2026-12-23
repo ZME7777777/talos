@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 const now = '2026-09-01T00:00:00Z';
 const authenticatedUser = {
   id: '00000000-0000-0000-0000-000000000001',
-  username: 'flowweave',
+  username: 'talos',
   role: 'SUPER_ADMIN',
   is_super_admin: true,
 };

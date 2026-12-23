@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const authenticatedUser = {
   id: '00000000-0000-0000-0000-000000000001',
-  username: 'flowweave',
+  username: 'talos',
   role: 'SUPER_ADMIN',
   is_super_admin: true,
 };

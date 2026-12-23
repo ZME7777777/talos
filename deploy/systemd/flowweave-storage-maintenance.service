@@ -1,6 +1,6 @@
 # Managed by FlowWeave storage maintenance installer; schema=1
 [Unit]
-Description=Bounded FlowWeave release storage retention
+Description=Bounded Talos release storage retention
 After=docker.service
 ConditionPathExists=/etc/flowweave-storage-maintenance.json
 

@@ -130,7 +130,7 @@ npm 登录授权发布包，`talos auth login` 登录 Talos 平台，模型供�
 不要仅因品牌更名把真实访问路径改为 `/talos`。
 
 ```bash
-talos config init --base-url https://host.example/flowweave
+talos config init --base-url https://talos.example
 talos config show
 talos health
 talos health --ready

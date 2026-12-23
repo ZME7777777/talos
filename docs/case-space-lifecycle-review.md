@@ -318,7 +318,7 @@ FlowRun 与场景 Agent 在同一容器或共享同一工作目录。Agent 回�
 现有标准内容入口是 `GET /api/v1/artifact-versions/{artifact_id}/content`，可用
 `download=true` 下载。平台应根据正式部署 origin／前缀生成当前运行环境可达的 URL，
 不拼接浏览器 localhost、源容器路径、宿主机路径或私有 storage_key。
-这里不发明 flowweave:// 新协议；具体环境域名只留在私有运行配置。
+这里不引入 talos:// 自定义协议；具体环境域名只留在私有运行配置。
 
 “知道 URL”与“有权读取”必须同时实现：当前接口使用平台用户认证，Runtime 不天然拥有
 浏览器 Cookie。需要为场景原生工具接入绑定 owner／Case／协调轮次／binding 的受限读取

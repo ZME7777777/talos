@@ -19,7 +19,7 @@ function casePreviewApi(): Plugin {
     response.end(status === 204 ? undefined : JSON.stringify(body));
   };
   return {
-    name: 'flowweave-case-preview-api',
+    name: 'talos-case-preview-api',
     configureServer(server) {
       server.middlewares.use((rawRequest, response, next) => {
         const request = rawRequest as { url?: string; method?: string };

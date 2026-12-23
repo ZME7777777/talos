@@ -1712,7 +1712,7 @@ def test_terminal_opens_bash(monkeypatch):
             (
                 'export NPM_CONFIG_PREFIX="${NPM_CONFIG_PREFIX:-$HOME/.local}"; '
                 'export PATH="$NPM_CONFIG_PREFIX/bin:$PATH"; '
-                r"exec 3<<<'PS1=flowweave@\h:\w\$ '; "
+                r"exec 3<<<'PS1=talos@\h:\w\$ '; "
                 r"exec bash --noprofile --rcfile /dev/fd/3 -i"
             ),
         ]
@@ -1796,10 +1796,15 @@ def test_terminal_can_attach_to_persistent_tmux_session(monkeypatch):
             "-c",
             (
                 'session="$1"; shell_script="$2"; columns="$3"; rows="$4"; '
+                "now=$(date +%s); "
                 'if ! tmux has-session -t "$session" 2>/dev/null; then '
                 'tmux new-session -d -x "$columns" -y "$rows" -s "$session" '
                 'bash -c "$shell_script" '
                 '|| tmux has-session -t "$session"; fi; '
+                'if ! tmux show-options -t "$session" -v @flowweave_terminal_created_at '
+                ">/dev/null 2>&1; then "
+                'tmux set-option -t "$session" @flowweave_terminal_created_at "$now"; fi; '
+                'tmux set-option -t "$session" @flowweave_terminal_last_activity_at "$now"; '
                 'tmux set-option -t "$session" mouse on; '
                 'tmux set-option -t "$session" status off; '
                 'tmux set-option -w -t "$session": window-size latest; '
@@ -1810,7 +1815,7 @@ def test_terminal_can_attach_to_persistent_tmux_session(monkeypatch):
             (
                 'export NPM_CONFIG_PREFIX="${NPM_CONFIG_PREFIX:-$HOME/.local}"; '
                 'export PATH="$NPM_CONFIG_PREFIX/bin:$PATH"; '
-                r"exec 3<<<'PS1=flowweave@\h:\w\$ '; "
+                r"exec 3<<<'PS1=talos@\h:\w\$ '; "
                 r"exec bash --noprofile --rcfile /dev/fd/3 -i"
             ),
             "121",

@@ -16,7 +16,7 @@ from talos.runtime.base import (
 
 def test_logs_lifecycle_metadata_without_content(caplog: pytest.LogCaptureFixture) -> None:
     conversation_diagnostics._snapshots.clear()
-    caplog.set_level(logging.INFO, logger="flowweave.agent_conversation_diagnostics")
+    caplog.set_level(logging.INFO, logger="talos.agent_conversation_diagnostics")
     batch = RuntimeEventBatch(
         events=(
             RuntimeEvent("user-event", "MESSAGE", {"source": "user", "content": "private user"}),
@@ -47,7 +47,7 @@ def test_logs_lifecycle_metadata_without_content(caplog: pytest.LogCaptureFixtur
     record = next(
         record
         for record in caplog.records
-        if record.name == "flowweave.agent_conversation_diagnostics"
+        if record.name == "talos.agent_conversation_diagnostics"
     )
     fields = json.loads(record.getMessage().removeprefix("agent_conversation_diagnostic "))
     assert fields == {
@@ -86,7 +86,7 @@ def test_logs_lifecycle_metadata_without_content(caplog: pytest.LogCaptureFixtur
 
 def test_deduplicates_unchanged_polling(caplog: pytest.LogCaptureFixture) -> None:
     conversation_diagnostics._snapshots.clear()
-    caplog.set_level(logging.INFO, logger="flowweave.agent_conversation_diagnostics")
+    caplog.set_level(logging.INFO, logger="talos.agent_conversation_diagnostics")
     readiness = RuntimeInputReadiness(ready=False, execution_status="running")
 
     for _ in range(2):
@@ -102,7 +102,7 @@ def test_deduplicates_unchanged_polling(caplog: pytest.LogCaptureFixture) -> Non
     records = [
         record
         for record in caplog.records
-        if record.name == "flowweave.agent_conversation_diagnostics"
+        if record.name == "talos.agent_conversation_diagnostics"
     ]
     assert len(records) == 1
     assert '"binding_id":"binding-456"' in records[0].getMessage()

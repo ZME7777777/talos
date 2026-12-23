@@ -110,7 +110,10 @@ def test_condensation_logs_safe_failure_without_runtime_detail(monkeypatch, capl
 
     monkeypatch.setattr(condensation, "resolve_handle", lambda _db, _binding_id: handle)
     monkeypatch.setattr(condensation, "lease_is_current", lambda _db, _lease: True)
-    caplog.set_level(logging.INFO, logger="flowweave.agent_conversation_diagnostics")
+    # Alembic fileConfig disables application loggers during suite setup.
+    logger = logging.getLogger("talos.agent_conversation_diagnostics")
+    monkeypatch.setattr(logger, "disabled", False)
+    caplog.set_level(logging.INFO, logger=logger.name)
 
     class Session:
         def scalar(self, _query):

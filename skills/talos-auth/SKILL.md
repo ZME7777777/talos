@@ -12,7 +12,7 @@ description: 登录、检查或退出 Talos CLI 用户会话；模型供应商 O
 先配置含真实部署前缀的基础 URL，再交互式登录。密码提示会隐藏输入：
 
 ```bash
-talos config init --base-url https://host.example/flowweave
+talos config init --base-url https://talos.example
 talos auth login
 talos auth status
 talos health --ready

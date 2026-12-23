@@ -63,7 +63,7 @@ def _oauth_mcp_capability(client) -> dict:
                         "strategy": "oauth2",
                         "authentication": {
                             "type": "oauth",
-                            "client_name": "FlowWeave validation",
+                            "client_name": "Talos validation",
                         },
                     },
                 }
