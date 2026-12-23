@@ -105,6 +105,11 @@ Web 和管理端 typecheck、构建通过。Chromium 验证会话 Tab 切换、�
 隔离工作区预览和品牌兼容，共 5 项通过，另在构建产物复跑 2 项前缀用例通过。
 隔离工作树 Alembic 唯一 head 保持 0234_personal_memory_connection_credential。
 
+部署验收补记：317b3632 的 Web 入口和新旧前缀验证通过。管理端在局域网 HTTP 下
+没有 `crypto.randomUUID`，请求无法发出且读取空指标会白屏。改用与 Web 相同的 UUID v4
+兼容生成方式，允许缺失 API 指标。管理端 typecheck、构建、定向 ESLint 和 Chromium
+两种 UUID 环境下的 401、请求 ID、空指标及 Tab 切换验证通过。
+
 ### TALOS-NAME-AUDIT 产品旧名复查 — DONE
 
 2026-12-23。依赖 TALOS-APPLY、TALOS-POLISH，均已完成。修正内置 MCP 的展示与搜索、

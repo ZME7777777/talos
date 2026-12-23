@@ -269,6 +269,17 @@ export type Overview = {
 
 const adminApiBase = `${import.meta.env.BASE_URL.replace(/admin\/?$/, 'admin-api').replace(/\/?$/, '/')}`;
 
+// LAN HTTP origins lack randomUUID. Keep the same UUID v4 format as the Web client.
+export const randomId = () => {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const value = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+};
+
 export class AdminRequestError extends Error {
   constructor(
     readonly path: string,
@@ -283,7 +294,7 @@ export class AdminRequestError extends Error {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const requestId = crypto.randomUUID();
+  const requestId = randomId();
   const headers = new Headers(options?.headers);
   headers.set('X-Request-ID', requestId);
   const response = await fetch(`${adminApiBase}${path.replace(/^\//, '')}`, {
