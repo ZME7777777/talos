@@ -505,9 +505,16 @@ export function flowNodeSessionGateway(
 /** Response-space conversations share their dedicated native Agent Workspace Runtime. */
 export const responseSpaceSessionGateway: AgentSessionGateway = {
   ...agentWorkspaceSessionGateway,
-  id: 'response-space',
+  id: 'event-center',
+  features: {
+    ...fullSessionFeatures, modelSelection: false, capabilities: false,
+    draftCapabilitySelection: false, conversationDeletion: false, fork: false,
+    terminalRequiresConversation: true,
+  },
   api: {
     ...agentWorkspaceSessionGateway.api,
     defaultHost: api.responseAgentWorkspace,
+    pinnedConversations: async () => [],
+    hostCapabilities: async () => [],
   },
 };

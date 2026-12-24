@@ -8,7 +8,7 @@ from talos.shared.http import Db, run_sync
 router = APIRouter()
 
 
-@router.get("/response-spaces/{space_id}/triage-sessions")
+@router.get("/event-center/{space_id}/triage-sessions")
 async def triage_sessions(
     space_id: str,
     db: Db,
@@ -20,7 +20,7 @@ async def triage_sessions(
     )
 
 
-@router.get("/response-spaces/{space_id}/triage-batches/{batch_id}/events")
+@router.get("/event-center/{space_id}/triage-batches/{batch_id}/events")
 async def batch_events(
     space_id: str,
     batch_id: str,
@@ -33,7 +33,7 @@ async def batch_events(
     )
 
 
-@router.post("/response-spaces/{space_id}/events/{event_id}/retry-triage")
+@router.post("/event-center/{space_id}/events/{event_id}/retry-triage")
 async def retry_event_triage(space_id: str, event_id: str, db: Db) -> dict:
     from talos.modules.response_spaces.application.triage_retry import retry_event
 

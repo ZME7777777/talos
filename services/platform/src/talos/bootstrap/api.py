@@ -80,6 +80,7 @@ from talos.modules.response_spaces.presentation.ingest import (
     router as response_space_ingest_router,
 )
 from talos.modules.response_spaces.presentation.issues import router as response_issues_router
+from talos.modules.response_spaces.presentation.session_access import child_access, workspace_access
 from talos.modules.response_spaces.presentation.spaces import router as response_spaces_router
 from talos.modules.response_spaces.presentation.tools_mcp import (
     MCP_PATH as RESPONSE_MCP_PATH,
@@ -106,7 +107,7 @@ from talos.runtime.dependencies import bind_runtime, reset_runtime
 from talos.shared.artifact_store import bind_artifact_store, reset_artifact_store
 from talos.shared.browser_preview import PREVIEW_PATH, PREVIEW_RESPONSE_HEADERS, read_preview
 from talos.shared.errors import DomainError
-from talos.shared.http import require_agent_session_access, require_authenticated_connection
+from talos.shared.http import require_authenticated_connection
 from talos.shared.observability import bind_metrics, reset_metrics
 from talos.shared.plugin_resolver import bind_plugin_resolver, reset_plugin_resolver
 from talos.shared.read_diagnostics import (
@@ -608,13 +609,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prefix="/api/v1",
         dependencies=[
             Depends(require_authenticated_connection),
-            Depends(require_agent_session_access),
+            Depends(workspace_access),
         ],
+    )
+
+    app.include_router(
+        child_sessions_router,
+        prefix="/api/v1",
+        dependencies=[Depends(require_authenticated_connection), Depends(child_access)],
     )
 
     for router in (
         agent_sessions_router,
-        child_sessions_router,
         catalog_router,
         cases_router,
         environments_router,

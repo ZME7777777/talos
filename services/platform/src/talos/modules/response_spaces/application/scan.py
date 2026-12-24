@@ -2,7 +2,7 @@
 
 import logging
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
 from talos.modules.response_spaces.application.triage_batches import prepare_batch
@@ -17,6 +17,8 @@ def recover_completed_work_polls(db: Session, *, limit: int = 50) -> int:
     """Observe all dispatched work, including sessions missing evaluation receipts."""
     from talos.modules.response_spaces.infrastructure.models import ResponseIssueWork
     from talos.modules.tasks.infrastructure.models import BackgroundTask
+    from talos.shared.database import now
+    from talos.shared.domain.enums import TaskState
 
     candidates = db.scalars(
         select(ResponseIssueWork)
@@ -28,6 +30,13 @@ def recover_completed_work_polls(db: Session, *, limit: int = 50) -> int:
                     BackgroundTask.owner_user_id == ResponseIssueWork.owner_user_id,
                     BackgroundTask.idempotency_key
                     == ("response-handler-poll:" + ResponseIssueWork.id),
+                    ~(
+                        (ResponseIssueWork.state == "RUNNING")
+                        & (BackgroundTask.state == TaskState.SUCCEEDED)
+                        & (BackgroundTask.task_type == "POLL_RESPONSE_HANDLER")
+                        & (BackgroundTask.aggregate_type == "RESPONSE_ISSUE_WORK")
+                        & (BackgroundTask.aggregate_id == ResponseIssueWork.id)
+                    ),
                 )
             ),
         )
@@ -37,13 +46,35 @@ def recover_completed_work_polls(db: Session, *, limit: int = 50) -> int:
     ).all()
     for work in candidates:
         with tenant_user(work.owner_user_id):
-            enqueue(
+            task = enqueue(
                 db,
                 task_type="POLL_RESPONSE_HANDLER",
                 aggregate_type="RESPONSE_ISSUE_WORK",
                 aggregate_id=work.id,
                 idempotency_key=f"response-handler-poll:{work.id}",
             )
+            if task.state == TaskState.SUCCEEDED and work.state == "RUNNING":
+                # An explicitly recovered dispatch reuses its work id and poll key.
+                # Re-arm only the matching completed poll, never an active lease.
+                db.execute(
+                    update(BackgroundTask)
+                    .where(
+                        BackgroundTask.id == task.id,
+                        BackgroundTask.owner_user_id == work.owner_user_id,
+                        BackgroundTask.state == TaskState.SUCCEEDED,
+                        BackgroundTask.task_type == "POLL_RESPONSE_HANDLER",
+                        BackgroundTask.aggregate_type == "RESPONSE_ISSUE_WORK",
+                        BackgroundTask.aggregate_id == work.id,
+                    )
+                    .values(
+                        state=TaskState.RETRY,
+                        attempts=0,
+                        available_at=now(),
+                        lease_owner=None,
+                        lease_until=None,
+                        last_error=None,
+                    )
+                )
     return len(candidates)
 
 
@@ -68,7 +99,8 @@ def scan_pending_spaces(db: Session, *, limit: int = 50) -> int:
     ).all()
     count = 0
     for space in candidates:
-        owner, space_id = space.owner_user_id, space.id
+        owner = space.triage_configuration_json.get("configured_by", space.owner_user_id)
+        space_id = space.id
         try:
             with db.begin_nested(), tenant_user(owner):
                 batch_id = prepare_batch(db, space_id)
@@ -144,8 +176,7 @@ def recover_missing_dispatches(db: Session, *, limit: int = 50) -> int:
         select(ResponseTriageBatch)
         .join(
             ResponseSpace,
-            (ResponseSpace.owner_user_id == ResponseTriageBatch.owner_user_id)
-            & (ResponseSpace.id == ResponseTriageBatch.space_id),
+            (ResponseSpace.id == ResponseTriageBatch.space_id),
         )
         .where(
             ResponseSpace.status == "ACTIVE",
@@ -182,8 +213,7 @@ def recover_missing_handler_dispatches(db: Session, *, limit: int = 50) -> int:
         select(ResponseIssueWork)
         .join(
             ResponseSpace,
-            (ResponseSpace.owner_user_id == ResponseIssueWork.owner_user_id)
-            & (ResponseSpace.id == ResponseIssueWork.space_id),
+            (ResponseSpace.id == ResponseIssueWork.space_id),
         )
         .where(
             ResponseSpace.status == "ACTIVE",
@@ -223,8 +253,7 @@ def prepare_pending_issue_work(db: Session, *, limit: int = 50) -> int:
         select(ResponseIssue)
         .join(
             ResponseSpace,
-            (ResponseSpace.owner_user_id == ResponseIssue.owner_user_id)
-            & (ResponseSpace.id == ResponseIssue.space_id),
+            (ResponseSpace.id == ResponseIssue.space_id),
         )
         .where(
             ResponseSpace.status == "ACTIVE",

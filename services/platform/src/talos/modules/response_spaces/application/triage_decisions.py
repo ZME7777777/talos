@@ -54,7 +54,6 @@ def decide(
     event = db.scalar(
         select(ResponseEvent)
         .where(
-            ResponseEvent.owner_user_id == grant.owner_user_id,
             ResponseEvent.space_id == grant.space_id,
             ResponseEvent.id == event_id,
         )

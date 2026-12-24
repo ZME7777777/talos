@@ -8,30 +8,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from talos.modules.response_spaces.application.spaces import read_space
 from talos.modules.response_spaces.application.webhook_secrets import read_secret
 from talos.modules.response_spaces.infrastructure.models import (
     ResponseEvent,
-    ResponseSpace,
     ResponseTrigger,
 )
-from talos.modules.users.application.security import current_user_id
 from talos.shared.database import now, uid
 from talos.shared.errors import DomainError
 
 MAX_PATTERN_LENGTH = 1_000
 MAX_REGEX_TEST_INPUT = 10_000
-
-
-def _space(db: Session, space_id: str, owner_user_id: str) -> ResponseSpace:
-    space = db.scalar(
-        select(ResponseSpace).where(
-            ResponseSpace.owner_user_id == owner_user_id,
-            ResponseSpace.id == space_id,
-        )
-    )
-    if space is None:
-        raise DomainError("RESPONSE_SPACE_NOT_FOUND", "响应空间不存在", 404)
-    return space
 
 
 def _validate_text(value: str, label: str, maximum: int) -> str:
@@ -58,8 +45,7 @@ def _validate_pattern(pattern: str) -> str:
 
 
 def list_triggers(db: Session, space_id: str) -> list[dict[str, object]]:
-    owner_user_id = current_user_id()
-    _space(db, space_id, owner_user_id)
+    owner_user_id = read_space(db, space_id).owner_user_id
     triggers = db.scalars(
         select(ResponseTrigger)
         .where(
@@ -80,8 +66,7 @@ def create_trigger(
     bot_webhook_secret_ref: str | None,
     message_pattern: str,
 ) -> dict[str, object]:
-    owner_user_id = current_user_id()
-    _space(db, space_id, owner_user_id)
+    owner_user_id = read_space(db, space_id).owner_user_id
     if bot_webhook_secret_ref:
         read_secret(db, space_id, bot_webhook_secret_ref)
     trigger = ResponseTrigger(
@@ -168,13 +153,12 @@ def test_pattern(pattern: str, sample: str) -> dict[str, object]:
 def test_pattern_for_space(
     db: Session, *, space_id: str, pattern: str, sample: str
 ) -> dict[str, object]:
-    _space(db, space_id, current_user_id())
+    read_space(db, space_id)
     return test_pattern(pattern, sample)
 
 
 def _read_trigger(db: Session, space_id: str, trigger_id: str) -> ResponseTrigger:
-    owner_user_id = current_user_id()
-    _space(db, space_id, owner_user_id)
+    owner_user_id = read_space(db, space_id).owner_user_id
     trigger = db.scalar(
         select(ResponseTrigger).where(
             ResponseTrigger.owner_user_id == owner_user_id,

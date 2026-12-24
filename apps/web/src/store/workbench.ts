@@ -4,7 +4,7 @@ import type { ViewName } from '../types';
 
 const STORAGE_KEY = 'talos-workbench';
 const STORAGE_VERSION = 4;
-const VIEWS = new Set<ViewName>(['response-spaces','nodes', 'capabilities', 'environments', 'credentials', 'models', 'personal-assistant', 'model-capabilities', 'ldap-users', 'conversation-management', 'flows', 'runs', 'cases', 'schedules', 'workbench', 'agent-workbench']);
+const VIEWS = new Set<ViewName>(['event-center','nodes', 'capabilities', 'environments', 'credentials', 'models', 'personal-assistant', 'model-capabilities', 'ldap-users', 'conversation-management', 'flows', 'runs', 'cases', 'schedules', 'workbench', 'agent-workbench']);
 
 interface RunDirectoryState {
   selectedFlowId?: string;

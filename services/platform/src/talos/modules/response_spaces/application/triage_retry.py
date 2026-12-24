@@ -8,7 +8,6 @@ from talos.modules.response_spaces.infrastructure.models import (
     ResponseTriageBatch,
     ResponseTriageBatchEvent,
 )
-from talos.modules.users.application.security import current_user_id
 from talos.shared.errors import DomainError
 
 
@@ -16,11 +15,9 @@ def retry_event(db, space_id, event_id):
     space = read_space(db, space_id, lock=True)
     if space.status == "ARCHIVED":
         raise DomainError("RESPONSE_SPACE_ARCHIVED", "归档空间不能重试", 409)
-    owner = current_user_id()
     event = db.scalar(
         select(ResponseEvent)
         .where(
-            ResponseEvent.owner_user_id == owner,
             ResponseEvent.space_id == space_id,
             ResponseEvent.id == event_id,
         )
@@ -37,7 +34,6 @@ def retry_event(db, space_id, event_id):
     memberships = db.scalars(
         select(ResponseTriageBatchEvent)
         .where(
-            ResponseTriageBatchEvent.owner_user_id == owner,
             ResponseTriageBatchEvent.space_id == space_id,
             ResponseTriageBatchEvent.event_id == event_id,
         )
@@ -48,7 +44,6 @@ def retry_event(db, space_id, event_id):
     for member in memberships:
         batch = db.scalar(
             select(ResponseTriageBatch).where(
-                ResponseTriageBatch.owner_user_id == owner,
                 ResponseTriageBatch.space_id == space_id,
                 ResponseTriageBatch.id == member.batch_id,
             )

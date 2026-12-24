@@ -96,7 +96,6 @@ def reconcile_completed_batch(
             event = db.scalar(
                 select(ResponseEvent)
                 .where(
-                    ResponseEvent.owner_user_id == owner,
                     ResponseEvent.space_id == space_id,
                     ResponseEvent.id == member.event_id,
                 )

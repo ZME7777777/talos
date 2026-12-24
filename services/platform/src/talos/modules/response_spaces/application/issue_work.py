@@ -205,7 +205,6 @@ def read_work(db: Session, space_id: str, issue_id: str, work_id: str) -> dict:
     item = issue(db, space_id, issue_id)
     work = db.scalar(
         select(ResponseIssueWork).where(
-            ResponseIssueWork.owner_user_id == current_user_id(),
             ResponseIssueWork.space_id == space_id,
             ResponseIssueWork.issue_id == issue_id,
             ResponseIssueWork.id == work_id,
@@ -239,7 +238,6 @@ def list_work(db: Session, space_id: str, issue_id: str, *, offset: int, limit: 
     rows = db.scalars(
         select(ResponseIssueWork)
         .where(
-            ResponseIssueWork.owner_user_id == current_user_id(),
             ResponseIssueWork.space_id == space_id,
             ResponseIssueWork.issue_id == issue_id,
         )
@@ -282,7 +280,6 @@ def work_evidence(
     item = issue(db, space_id, issue_id)
     work = db.scalar(
         select(ResponseIssueWork).where(
-            ResponseIssueWork.owner_user_id == current_user_id(),
             ResponseIssueWork.space_id == space_id,
             ResponseIssueWork.issue_id == issue_id,
             ResponseIssueWork.id == work_id,
@@ -296,7 +293,6 @@ def work_evidence(
     rows = db.scalars(
         select(ResponseIssueEvidence)
         .where(
-            ResponseIssueEvidence.owner_user_id == current_user_id(),
             ResponseIssueEvidence.space_id == space_id,
             ResponseIssueEvidence.issue_id == issue_id,
             ResponseIssueEvidence.version > after_version,

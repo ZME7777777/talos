@@ -29,7 +29,7 @@ class ResponseMessageIngestWrite(BaseModel):
     original_payload: dict[str, Any]
 
 
-@router.post("/response-spaces/{space_id}/events/intake", status_code=202)
+@router.post("/event-center/{space_id}/events/intake", status_code=202)
 async def ingest_response_message(
     space_id: str, payload: ResponseMessageIngestWrite, db: Db
 ) -> dict[str, Any]:
@@ -50,7 +50,7 @@ async def ingest_response_message(
     )
 
 
-@router.get("/response-spaces/{space_id}/events")
+@router.get("/event-center/{space_id}/events")
 async def list_response_events(
     space_id: str,
     db: Db,
@@ -72,7 +72,7 @@ class ResponseCliEventWrite(BaseModel):
     event: dict[str, Any]
 
 
-@router.post("/response-spaces/{space_id}/events/cli-intake", status_code=202)
+@router.post("/event-center/{space_id}/events/cli-intake", status_code=202)
 async def ingest_cli_event(space_id: str, payload: ResponseCliEventWrite, db: Db) -> dict[str, Any]:
     """Authenticated ingress; the response is emitted after run_sync commits."""
     return await run_sync(

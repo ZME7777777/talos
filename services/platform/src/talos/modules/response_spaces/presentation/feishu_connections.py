@@ -18,14 +18,14 @@ class ConnectionWrite(BaseModel):
     expected_row_version: int = Field(ge=0)
 
 
-@router.get("/response-spaces/{space_id}/feishu-connection")
+@router.get("/event-center/{space_id}/feishu-connection")
 async def get_connection(space_id: str, db: Db) -> dict[str, object]:
     return await run_sync(
         db, lambda session: service.project(service.connection(session, space_id))
     )
 
 
-@router.put("/response-spaces/{space_id}/feishu-connection")
+@router.put("/event-center/{space_id}/feishu-connection")
 async def save_connection(space_id: str, payload: ConnectionWrite, db: Db) -> dict[str, object]:
     return await run_sync(
         db,

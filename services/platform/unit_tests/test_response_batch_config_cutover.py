@@ -9,6 +9,7 @@ from talos.modules.response_spaces.infrastructure.models import ResponseTriageSe
 def test_configuration_change_creates_new_segment_at_idle_boundary():
     instant = datetime(2026, 12, 19, 8, tzinfo=UTC)
     space = SimpleNamespace(
+        owner_user_id="owner",
         status="ACTIVE",
         triage_configuration_version=2,
         triage_configuration_json={"model_name": "new-model"},

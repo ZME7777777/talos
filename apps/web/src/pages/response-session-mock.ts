@@ -54,7 +54,7 @@ export function responseSessionMock(spaceId: string, issueId: string, title: str
     setConversationUnread: async (_, id) => conversations.find(c => c.id === id)!,
   };
   // Unsupported operations fail locally: never fall through to a real workspace API.
-  const api = new Proxy(implemented, { get(target, key) { return Reflect.get(target, key) ?? (async () => { throw new Error('此操作尚未接入，当前为响应空间交互预览。'); }); } }) as AgentSessionApi;
+  const api = new Proxy(implemented, { get(target, key) { return Reflect.get(target, key) ?? (async () => { throw new Error('此操作尚未接入，当前为事件中心交互预览。'); }); } }) as AgentSessionApi;
   const gateway: AgentSessionGateway = {
     id: namespace, api, features: { ...agentWorkspaceSessionGateway.features, workDirectories: false, modelSelection: false, attachments: false, capabilities: false, draftCapabilitySelection: false, conversationDeletion: false, fork: false, rewrite: false },
     subscribe: () => () => undefined,

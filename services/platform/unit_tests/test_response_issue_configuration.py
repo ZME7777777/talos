@@ -11,12 +11,13 @@ def test_issue_freezes_handler_configuration_without_aliasing_space_defaults():
         "capability_version_ids": ["capability"],
         "credential_ids": [],
     }
-    space = SimpleNamespace(handler_configuration_version=4, handler_configuration_json=config)
+    space = SimpleNamespace(
+        owner_user_id="owner", handler_configuration_version=4, handler_configuration_json=config
+    )
     db = Mock()
     db.scalar.return_value = 2
     prefix = "talos.modules.response_spaces.application.issues."
     with (
-        patch(prefix + "current_user_id", return_value="owner"),
         patch(prefix + "read_space", return_value=space),
         patch(prefix + "project", return_value={"id": "issue"}),
     ):

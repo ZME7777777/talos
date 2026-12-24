@@ -27,8 +27,11 @@ def ensure_directory(db: Session, space_id: str, record_id: str, *, kind: str) -
     if kind not in {"issues", "triage"}:
         raise DomainError("RESPONSE_DIRECTORY_KIND_INVALID", "工作目录类型无效", 422)
     workspace = service.ensure_response_agent_workspace(db)
-    relative = f"response-spaces/{space_id}/{kind}/{record_id}"
+    relative = f"event-center/{space_id}/{kind}/{record_id}"
     root = work_directories._project_root(db, workspace.id)
+    legacy = f"response-spaces/{space_id}/{kind}/{record_id}"
+    if (root / legacy).exists():
+        relative = legacy
     target = root
     for part in relative.split("/"):
         target = target / part

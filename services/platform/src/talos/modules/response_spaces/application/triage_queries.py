@@ -10,17 +10,14 @@ from talos.modules.response_spaces.infrastructure.models import (
     ResponseTriageBatchEvent,
     ResponseTriageSession,
 )
-from talos.modules.users.application.security import current_user_id
 from talos.shared.errors import DomainError
 
 
 def sessions(db: Session, space_id: str, offset: int, limit: int) -> dict:
     read_space(db, space_id)
-    owner = current_user_id()
     rows = db.scalars(
         select(ResponseTriageSession)
         .where(
-            ResponseTriageSession.owner_user_id == owner,
             ResponseTriageSession.space_id == space_id,
         )
         .order_by(
@@ -46,7 +43,6 @@ def sessions(db: Session, space_id: str, offset: int, limit: int) -> dict:
                 & (ResponseTriageBatchEvent.batch_id == ResponseTriageBatch.id),
             )
             .where(
-                ResponseTriageBatch.owner_user_id == owner,
                 ResponseTriageBatch.space_id == space_id,
                 ResponseTriageBatch.triage_session_id.in_([row.id for row in page]),
             )
@@ -86,10 +82,8 @@ def sessions(db: Session, space_id: str, offset: int, limit: int) -> dict:
 
 def batch_events(db: Session, space_id: str, batch_id: str, offset: int, limit: int) -> dict:
     read_space(db, space_id)
-    owner = current_user_id()
     batch = db.scalar(
         select(ResponseTriageBatch).where(
-            ResponseTriageBatch.owner_user_id == owner,
             ResponseTriageBatch.space_id == space_id,
             ResponseTriageBatch.id == batch_id,
         )
@@ -100,12 +94,10 @@ def batch_events(db: Session, space_id: str, batch_id: str, offset: int, limit: 
         select(ResponseTriageBatchEvent, ResponseEvent)
         .join(
             ResponseEvent,
-            (ResponseEvent.owner_user_id == ResponseTriageBatchEvent.owner_user_id)
-            & (ResponseEvent.space_id == ResponseTriageBatchEvent.space_id)
+            (ResponseEvent.space_id == ResponseTriageBatchEvent.space_id)
             & (ResponseEvent.id == ResponseTriageBatchEvent.event_id),
         )
         .where(
-            ResponseTriageBatchEvent.owner_user_id == owner,
             ResponseTriageBatchEvent.space_id == space_id,
             ResponseTriageBatchEvent.batch_id == batch_id,
         )

@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 
@@ -10,16 +10,16 @@ from talos.modules.agent_sessions.application import conversations
 from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspace
 from talos.modules.response_spaces.application import configuration, spaces
 from talos.shared.errors import DomainError
-from talos.shared.http import Db, run_sync
+from talos.shared.http import Db, get_container, run_sync
 
 router = APIRouter()
 
 
-@router.get("/response-spaces/list-page")
+@router.get("/event-center/list-page")
 async def response_list_page(
     db: Db,
     resource: Literal[
-        "spaces", "triggers", "issues", "events", "triage", "evidence", "linked-events"
+        "spaces", "triggers", "issues", "events", "triage", "evidence", "linked-events", "work"
     ],
     space_id: str | None = None,
     issue_id: str | None = None,
@@ -49,7 +49,7 @@ async def response_list_page(
     )
 
 
-@router.get("/response-spaces/agent-workspace")
+@router.get("/event-center/agent-workspace")
 async def response_agent_workspace(db: Db) -> dict[str, object]:
     def read(session):
         workspace = session.scalar(
@@ -70,14 +70,14 @@ class ListenerBotWrite(BaseModel):
     expected_row_version: int = Field(ge=0)
 
 
-@router.get("/response-spaces/listener-bot")
+@router.get("/event-center/listener-bot")
 async def get_listener_bot(db: Db) -> dict:
     from talos.modules.response_spaces.application import listener_bot
 
     return await run_sync(db, listener_bot.read)
 
 
-@router.put("/response-spaces/listener-bot")
+@router.put("/event-center/listener-bot")
 async def save_listener_bot(payload: ListenerBotWrite, db: Db) -> dict:
     from talos.modules.response_spaces.application import listener_bot
 
@@ -98,12 +98,12 @@ class SpaceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
 
 
-@router.get("/response-spaces")
+@router.get("/event-center")
 async def list_spaces(db: Db) -> list[dict[str, object]]:
     return await run_sync(db, spaces.list_spaces)
 
 
-@router.post("/response-spaces", status_code=201)
+@router.post("/event-center", status_code=201)
 async def create_space(payload: SpaceCreate, db: Db) -> dict[str, object]:
     return await run_sync(db, lambda session: spaces.create_space(session, payload.name))
 
@@ -113,12 +113,12 @@ class SpaceUpdate(SpaceCreate):
     status: Literal["ACTIVE", "PAUSED", "ARCHIVED"]
 
 
-@router.get("/response-spaces/{space_id}")
+@router.get("/event-center/{space_id}")
 async def get_space(space_id: str, db: Db) -> dict[str, object]:
     return await run_sync(db, lambda session: spaces.project(spaces.read_space(session, space_id)))
 
 
-@router.put("/response-spaces/{space_id}")
+@router.put("/event-center/{space_id}")
 async def update_space(space_id: str, payload: SpaceUpdate, db: Db) -> dict[str, object]:
     return await run_sync(
         db,
@@ -148,7 +148,7 @@ class AgentConfigurationWrite(BaseModel):
     configuration: AgentConfiguration
 
 
-@router.get("/response-spaces/{space_id}/configuration/{role}")
+@router.get("/event-center/{space_id}/configuration/{role}")
 async def get_agent_configuration(
     space_id: str, role: Literal["triage", "handler"], db: Db
 ) -> dict[str, object]:
@@ -157,7 +157,7 @@ async def get_agent_configuration(
     )
 
 
-@router.put("/response-spaces/{space_id}/configuration/{role}")
+@router.put("/event-center/{space_id}/configuration/{role}")
 async def save_agent_configuration(
     space_id: str, role: Literal["triage", "handler"], payload: AgentConfigurationWrite, db: Db
 ) -> dict[str, object]:
@@ -173,8 +173,14 @@ async def save_agent_configuration(
     )
 
 
-@router.get("/response-spaces/{space_id}/sessions/{binding_id}")
-async def response_session(space_id: str, binding_id: str, db: Db) -> dict:
-    from talos.modules.response_spaces.application.session_locator import locate
+@router.get("/event-center/{space_id}/sessions/{binding_id}")
+async def response_session(space_id: str, binding_id: str, db: Db, request: Request) -> dict:
+    from talos.modules.response_spaces.application.session_locator import execution_scope, locate
+    from talos.modules.users.application.security import tenant_enforced_user
 
-    return await run_sync(db, lambda session: locate(session, space_id, binding_id))
+    async with get_container(request).database.session() as lookup:
+        _, owner = await lookup.run_sync(
+            lambda session: execution_scope(session, binding_id, space_id)
+        )
+    with tenant_enforced_user(owner):
+        return await run_sync(db, lambda session: locate(session, space_id, binding_id))

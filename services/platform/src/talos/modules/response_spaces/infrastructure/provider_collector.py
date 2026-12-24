@@ -166,6 +166,6 @@ def verify_cli_application(provider, resource, *, app_id: str) -> None:
     if not valid:
         raise DomainError(
             "RESPONSE_COLLECTOR_APP_IDENTITY_MISMATCH",
-            "终端 CLI 应用与响应空间采集绑定不一致，无法启动订阅",
+            "终端 CLI 应用与事件中心采集绑定不一致，无法启动订阅",
             409,
         )

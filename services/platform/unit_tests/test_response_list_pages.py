@@ -8,7 +8,8 @@ from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize(
-    "resource", ["spaces", "triggers", "issues", "events", "triage", "evidence", "linked-events"]
+    "resource",
+    ["spaces", "triggers", "issues", "events", "triage", "evidence", "linked-events", "work"],
 )
 def test_search_is_scoped_and_bounded_before_fetch(resource):
     db = Mock()
@@ -16,10 +17,6 @@ def test_search_is_scoped_and_bounded_before_fetch(resource):
     db.scalars.return_value.all.return_value = []
     db.execute.return_value.all.return_value = []
     with (
-        patch(
-            "talos.modules.response_spaces.application.list_pages.current_user_id",
-            return_value="owner",
-        ),
         patch("talos.modules.response_spaces.application.list_pages.read_space"),
         patch("talos.modules.response_spaces.application.issues.issue"),
     ):
@@ -28,7 +25,7 @@ def test_search_is_scoped_and_bounded_before_fetch(resource):
         )
     query = db.scalars.call_args.args[0]
     sql = str(query.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
-    assert "owner_user_id = 'owner'" in sql
+    assert "owner_user_id =" not in sql
     assert "LIMIT 20 OFFSET 20" in sql
     assert "ILIKE" in sql
     if resource != "spaces":
@@ -50,10 +47,6 @@ def test_whitelisted_sort_is_applied_before_pagination():
     db.scalars.return_value.all.return_value = []
     db.execute.return_value.all.return_value = []
     with (
-        patch(
-            "talos.modules.response_spaces.application.list_pages.current_user_id",
-            return_value="owner",
-        ),
         patch("talos.modules.response_spaces.application.list_pages.read_space"),
     ):
         result = list_page(db, "issues", space_id="space", sort="title", order="asc", limit=20)

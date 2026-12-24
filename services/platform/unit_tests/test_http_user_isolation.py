@@ -16,6 +16,7 @@ from sqlalchemy.pool import StaticPool
 
 from talos.bootstrap import api as bootstrap
 from talos.bootstrap.settings import Settings
+from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspace
 from talos.modules.model_providers.application import service as providers
 from talos.modules.orchestration.application import service as orchestration
 from talos.modules.runs.infrastructure.models import ArtifactVersion, NodeRun, RunSnapshot
@@ -71,6 +72,7 @@ def isolated_http(monkeypatch):
         connection.create_function("set_config", 3, lambda _key, value, _local: value)
 
     for model in (
+        AgentWorkspace,
         User,
         LdapAgentSessionOrganizationGrant,
         UserSession,
@@ -127,7 +129,7 @@ def isolated_http(monkeypatch):
         plugin_resolver=Mock(),
         sandbox=Mock(),
         audit_writer=Mock(),
-        conversation_hydration_cache=Mock(),
+        conversation_hydration_cache=Mock(invalidate_binding=AsyncMock()),
     )
     monkeypatch.setattr(bootstrap, "build_container", lambda *_args, **_kwargs: container)
     monkeypatch.setattr(
@@ -627,7 +629,8 @@ def test_platform_users_are_listed_and_only_profile_fields_are_editable(isolated
     )
     assert response.status_code == 200, response.text
     assert client.get("/api/v1/auth/profile").json() == {
-        "display_name": "平台姓名", "email": "platform@example.test"
+        "display_name": "平台姓名",
+        "email": "platform@example.test",
     }
     assert response.json()["display_name"] == "平台姓名"
     assert response.json()["email"] == "platform@example.test"
@@ -825,3 +828,93 @@ def test_preview_uses_revocable_session_and_cannot_authenticate_platform_api(
     assert client.get(path).status_code == 401
     assert len(fetches) == 1
     assert not re.search(r"fwpreview_", result.text)
+
+
+def test_shared_event_session_uses_frozen_executor_only_for_its_own_binding(
+    isolated_http, monkeypatch
+):
+    from sqlalchemy import MetaData
+
+    from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+    from talos.modules.agent_workspaces.infrastructure.models import (
+        AgentWorkDirectory,
+        AgentWorkDirectoryVersion,
+    )
+    from talos.modules.agent_workspaces.presentation import router as workspace
+    from talos.modules.response_spaces.infrastructure.models import (
+        ResponseIssue,
+        ResponseSpace,
+        ResponseTriageSession,
+    )
+    from talos.modules.users.application.security import current_principal, current_user_id
+
+    client, engine, employee_id = isolated_http
+    for model in (
+        AgentWorkDirectory,
+        AgentWorkDirectoryVersion,
+        ResponseSpace,
+        ResponseIssue,
+        ResponseTriageSession,
+    ):
+        model.__table__.create(engine)
+    # Only the PostgreSQL regex check on working_directory is unsupported by SQLite.
+    table = AgentConversationBinding.__table__.to_metadata(MetaData())
+    table.constraints.remove(
+        next(c for c in table.constraints if c.name == "ck_agent_conversation_working_directory")
+    )
+    table.create(engine)
+    login(client, "talos")
+    center = client.post("/api/v1/event-center", json={"name": "Alerts"}).json()["id"]
+    with tenant_user(TALOS_USER_ID), Session(engine) as db, db.begin():
+        db.add_all(
+            [
+                AgentWorkspace(id="events", scope_key="response-spaces"),
+                AgentWorkDirectory(id="dir", workspace_id="events", display_name="Alerts"),
+                AgentWorkDirectoryVersion(
+                    id="v1", work_directory_id="dir", version=1, working_path="event-center/alerts"
+                ),
+                ResponseIssue(
+                    space_id=center, issue_number=1, title="Incident", primary_binding_id="handler"
+                ),
+                AgentConversationBinding(
+                    id="handler",
+                    workspace_id="events",
+                    host_id="events",
+                    conversation_scope_id="events",
+                    runtime_session_id="runtime",
+                    work_directory_version_id="v1",
+                    openhands_conversation_id="native",
+                    create_idempotency_key="key",
+                ),
+            ]
+        )
+    assert client.post("/api/v1/auth/logout").status_code == 204
+    login(client, "employee")
+    path = "/api/v1/agent-workspaces/events/conversations/handler"
+    locator = client.get(f"/api/v1/event-center/{center}/sessions/handler")
+    assert locator.status_code == 200, locator.text
+    assert locator.json()["work_directory_id"] == "dir"
+    assert client.get("/api/v1/event-center/other/sessions/handler").status_code == 404
+
+    async def projection(_container, _operation, *_args, **_kwargs):
+        return {"executor": current_user_id(), "viewer": current_principal().user_id}
+
+    monkeypatch.setattr(workspace, "run_blocking", projection)
+    assert client.get(path).json() == {"executor": TALOS_USER_ID, "viewer": employee_id}
+    from talos.modules.agent_sessions.presentation import child_sessions
+
+    monkeypatch.setattr(child_sessions, "run_formal_events", projection)
+    child_path = "/api/v1/agent-session-children/handler/child"
+    assert client.get(child_path).json() == {"executor": TALOS_USER_ID, "viewer": employee_id}
+    assert client.post(child_path + "/model", json={}).status_code == 403
+    assert client.get(path + "?binding_id=another").status_code == 403
+    assert client.get(path + "?work_directory_id=other").status_code == 403
+    assert client.get(path.replace("handler", "personal")).status_code == 404
+    assert (
+        client.post(
+            path + "/model",
+            json={"model_provider_id": "employee-provider", "model_name": "employee-model"},
+        ).status_code
+        == 403
+    )
+    assert client.get("/api/v1/model-providers").json()[0]["id"] == "employee-provider"

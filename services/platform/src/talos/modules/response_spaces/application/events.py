@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 
 from talos.modules.response_spaces.application.spaces import read_space
 from talos.modules.response_spaces.infrastructure.models import ResponseEvent, ResponseTrigger
-from talos.modules.users.application.security import current_user_id
 from talos.shared.errors import DomainError
 
 
@@ -19,7 +18,6 @@ def list_events(
     state: str | None,
 ) -> dict:
     read_space(db, space_id)
-    owner = current_user_id()
     query = (
         select(ResponseEvent, ResponseTrigger.name)
         .join(
@@ -28,7 +26,7 @@ def list_events(
             & (ResponseTrigger.space_id == ResponseEvent.space_id)
             & (ResponseTrigger.id == ResponseEvent.trigger_id),
         )
-        .where(ResponseEvent.owner_user_id == owner, ResponseEvent.space_id == space_id)
+        .where(ResponseEvent.space_id == space_id)
     )
     if trigger_id:
         query = query.where(ResponseEvent.trigger_id == trigger_id)
@@ -37,7 +35,6 @@ def list_events(
     if cursor:
         anchor = db.scalar(
             select(ResponseEvent).where(
-                ResponseEvent.owner_user_id == owner,
                 ResponseEvent.space_id == space_id,
                 ResponseEvent.id == cursor,
             )

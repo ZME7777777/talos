@@ -20,7 +20,7 @@ def config():
 def validate(value, digest="original"):
     db = Mock()
     db.scalar.side_effect = [
-        SimpleNamespace(id="provider"),
+        SimpleNamespace(id="provider", name="Provider"),
         SimpleNamespace(supported_reasoning_efforts=[]),
     ]
     published = SimpleNamespace(

@@ -10,14 +10,17 @@ from talos.modules.catalog.application.capability_repository import (
     resolve_version,
 )
 from talos.modules.credentials.infrastructure.models import WebsiteCredential
+from talos.modules.model_providers.application.service import has_connected_default_model
 from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
 from talos.modules.response_spaces.application.spaces import read_space
-from talos.modules.users.application.security import current_user_id
+from talos.modules.users.application.security import current_user_id, tenant_enforced_user
 from talos.shared.errors import DomainError
 
 
 def validate_configuration(db: Session, config: dict[str, Any]) -> dict[str, Any]:
     owner = current_user_id()
+    if config.get("configured_by", owner) != owner:
+        raise DomainError("RESPONSE_CONFIGURATION_OWNER_MISMATCH", "执行身份与冻结配置不一致", 409)
     provider = db.scalar(
         select(ModelProvider).where(
             ModelProvider.id == config["model_provider_id"],
@@ -84,7 +87,32 @@ def validate_configuration(db: Session, config: dict[str, Any]) -> dict[str, Any
         )
         if credential is None:
             raise DomainError("RESPONSE_CREDENTIAL_INVALID", "认证不可用", 422)
-    return {**config, "capability_versions": frozen_capabilities}
+    return {
+        **config,
+        "configured_by": owner,
+        "provider_name": provider.name,
+        "capability_versions": frozen_capabilities,
+    }
+
+
+def validate_defaults(db: Session, config: dict[str, Any], creator_id: str) -> None:
+    owner = config.get("configured_by", creator_id)
+    connection = db.connection()
+    with (
+        tenant_enforced_user(owner),
+        Session(bind=connection, join_transaction_mode="create_savepoint") as reader,
+    ):
+        validate_configuration(reader, config)
+        if not has_connected_default_model(reader, config["model_provider_id"]):
+            raise DomainError("RESPONSE_PROVIDER_INVALID", "冻结的模型供应商不可用", 409)
+
+
+def _public_config(config: dict[str, Any], creator_id: str) -> dict[str, Any]:
+    result = dict(config)
+    if result.pop("configured_by", creator_id) != current_user_id():
+        result.pop("model_provider_id", None)
+        result.pop("credential_ids", None)
+    return result
 
 
 def save_configuration(
@@ -98,6 +126,8 @@ def save_configuration(
     if space.row_version != expected_row_version:
         raise DomainError("VERSION_CONFLICT", "空间配置已更新，请重新读取", 409)
     validated = validate_configuration(db, config)
+    if not has_connected_default_model(db, validated["model_provider_id"]):
+        raise DomainError("RESPONSE_PROVIDER_INVALID", "请选择已连接且有默认模型的供应商", 422)
     if role == "triage":
         space.triage_configuration_json = validated
         space.triage_configuration_version += 1
@@ -109,7 +139,7 @@ def save_configuration(
     space.row_version += 1
     db.flush()
     return {
-        "configuration": validated,
+        "configuration": _public_config(validated, space.owner_user_id),
         "configuration_version": version,
         "row_version": space.row_version,
     }
@@ -120,9 +150,12 @@ def get_configuration(
 ) -> dict[str, Any]:
     space = read_space(db, space_id)
     return {
-        "configuration": space.triage_configuration_json
-        if role == "triage"
-        else space.handler_configuration_json,
+        "configuration": _public_config(
+            space.triage_configuration_json
+            if role == "triage"
+            else space.handler_configuration_json,
+            space.owner_user_id,
+        ),
         "configuration_version": space.triage_configuration_version
         if role == "triage"
         else space.handler_configuration_version,

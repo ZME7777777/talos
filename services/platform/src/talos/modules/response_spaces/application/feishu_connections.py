@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from talos.modules.response_spaces.application.spaces import read_space
 from talos.modules.response_spaces.infrastructure.models import ResponseFeishuConnection
-from talos.modules.users.application.security import current_user_id
 from talos.shared.credentials_crypto import encrypt_secret
 from talos.shared.database import uid
 from talos.shared.errors import DomainError
@@ -15,14 +14,9 @@ from talos.shared.settings import get_settings
 
 
 def connection(db: Session, space_id: str) -> ResponseFeishuConnection | None:
-    read_space(db, space_id, lock=True)
+    read_space(db, space_id)
     return db.scalar(
-        select(ResponseFeishuConnection)
-        .where(
-            ResponseFeishuConnection.owner_user_id == current_user_id(),
-            ResponseFeishuConnection.space_id == space_id,
-        )
-        .with_for_update()
+        select(ResponseFeishuConnection).where(ResponseFeishuConnection.space_id == space_id)
     )
 
 
@@ -51,6 +45,7 @@ def save(
     enabled: bool,
     expected_row_version: int,
 ) -> dict[str, object]:
+    space = read_space(db, space_id, lock=True)
     item = connection(db, space_id)
     if (item.row_version if item else 0) != expected_row_version:
         raise DomainError("VERSION_CONFLICT", "飞书连接已更新", 409)
@@ -66,7 +61,7 @@ def save(
     if item is None:
         item = ResponseFeishuConnection(
             id=uid(),
-            owner_user_id=current_user_id(),
+            owner_user_id=space.owner_user_id,
             space_id=space_id,
             callback_id=uid(),
             row_version=1,

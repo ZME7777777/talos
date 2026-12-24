@@ -27,7 +27,7 @@ MCP_PATH = "/api/v1/response-triage-mcp"
 
 
 def denied() -> DomainError:
-    return DomainError("RESPONSE_TOOL_ACCESS_DENIED", "响应空间工具授权无效或已过期", 401)
+    return DomainError("RESPONSE_TOOL_ACCESS_DENIED", "事件中心工具授权无效或已过期", 401)
 
 
 def identity(token: str) -> tuple[str, str]:
@@ -57,11 +57,7 @@ def authenticate(db: Session, token: str, *, write: bool = False) -> ResponseToo
         raise denied()
     if grant.revoked_at is not None or grant.expires_at <= now():
         raise denied()
-    space = db.scalar(
-        select(ResponseSpace).where(
-            ResponseSpace.owner_user_id == owner, ResponseSpace.id == grant.space_id
-        )
-    )
+    space = db.scalar(select(ResponseSpace).where(ResponseSpace.id == grant.space_id))
     batch = db.scalar(
         select(ResponseTriageBatch).where(
             ResponseTriageBatch.owner_user_id == owner,

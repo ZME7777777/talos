@@ -57,11 +57,7 @@ def authenticate(db: Session, token: str, *, write: bool = False) -> ResponseHan
         or not hmac.compare_digest(grant.token_digest, hashlib.sha256(token.encode()).hexdigest())
     ):
         raise denied()
-    space = db.scalar(
-        select(ResponseSpace).where(
-            ResponseSpace.owner_user_id == owner, ResponseSpace.id == grant.space_id
-        )
-    )
+    space = db.scalar(select(ResponseSpace).where(ResponseSpace.id == grant.space_id))
     work = db.scalar(
         select(ResponseIssueWork).where(
             ResponseIssueWork.owner_user_id == owner,

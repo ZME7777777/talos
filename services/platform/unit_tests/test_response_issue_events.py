@@ -29,10 +29,6 @@ def test_linked_events_preserve_scope_and_paginate():
     db.scalars.return_value.all.return_value = [event("event-a"), event("event-b")]
     with (
         patch("talos.modules.response_spaces.application.issues.issue") as authorize,
-        patch(
-            "talos.modules.response_spaces.application.issues.current_user_id",
-            return_value="owner-a",
-        ),
     ):
         result = linked_events(db, "space-a", "issue-a", offset=0, limit=1)
     authorize.assert_called_once_with(db, "space-a", "issue-a")
@@ -43,13 +39,13 @@ def test_linked_events_preserve_scope_and_paginate():
     assert result["total"] == 126
     statement = db.scalars.call_args.args[0]
     compiled = statement.compile(dialect=postgresql.dialect())
-    assert {"owner-a", "space-a", "issue-a"} <= set(compiled.params.values())
+    assert {"space-a", "issue-a"} <= set(compiled.params.values())
     sql = str(compiled)
     assert "response_issue_events.is_current IS true" in sql
-    assert "response_issue_events.owner_user_id = response_events.owner_user_id" in sql
+    assert "response_issue_events.event_id = response_events.id" in sql
     assert "response_issue_events.space_id = response_events.space_id" in sql
     assert "ORDER BY response_events.received_at DESC, response_events.id DESC" in sql
-    assert "DISTINCT" in sql
+    assert "EXISTS" in sql
 
 
 def test_last_page_has_no_continuation():
@@ -58,10 +54,6 @@ def test_last_page_has_no_continuation():
     db.scalars.return_value.all.return_value = []
     with (
         patch("talos.modules.response_spaces.application.issues.issue"),
-        patch(
-            "talos.modules.response_spaces.application.issues.current_user_id",
-            return_value="owner-a",
-        ),
     ):
         result = linked_events(db, "space-a", "issue-a", offset=50, limit=50)
     assert result == {"items": [], "next_offset": None, "total": 0}

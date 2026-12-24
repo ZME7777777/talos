@@ -1,6 +1,7 @@
-"""User-owned response-space configuration commands."""
+"""Shared event center configuration commands."""
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from talos.modules.response_spaces.infrastructure.models import ResponseSpace
@@ -13,9 +14,7 @@ def list_spaces(db: Session) -> list[dict[str, object]]:
     return [
         project(s)
         for s in db.scalars(
-            select(ResponseSpace)
-            .where(ResponseSpace.owner_user_id == current_user_id())
-            .order_by(ResponseSpace.created_at, ResponseSpace.id)
+            select(ResponseSpace).order_by(ResponseSpace.created_at, ResponseSpace.id)
         ).all()
     ]
 
@@ -25,16 +24,11 @@ def create_space(db: Session, name: str) -> dict[str, object]:
     name = name.strip()
     if not name or len(name) > 120:
         raise DomainError("RESPONSE_SPACE_NAME_INVALID", "空间名称不能为空且不能超过120字符", 422)
-    if db.scalar(
-        select(ResponseSpace.id).where(
-            ResponseSpace.owner_user_id == owner, ResponseSpace.name == name
-        )
-    ):
+    if db.scalar(select(ResponseSpace.id).where(ResponseSpace.name == name)):
         raise DomainError("RESPONSE_SPACE_NAME_CONFLICT", "空间名称已存在", 409)
     space = ResponseSpace(id=uid(), owner_user_id=owner, name=name)
     db.add(space)
-    db.flush()
-    return project(space)
+    return _flush(db, space)
 
 
 def project(space: ResponseSpace) -> dict[str, object]:
@@ -49,14 +43,12 @@ def project(space: ResponseSpace) -> dict[str, object]:
 
 
 def read_space(db: Session, space_id: str, *, lock: bool = False) -> ResponseSpace:
-    query = select(ResponseSpace).where(
-        ResponseSpace.owner_user_id == current_user_id(), ResponseSpace.id == space_id
-    )
+    query = select(ResponseSpace).where(ResponseSpace.id == space_id)
     if lock:
         query = query.with_for_update()
     space = db.scalar(query)
     if space is None:
-        raise DomainError("RESPONSE_SPACE_NOT_FOUND", "响应空间不存在", 404)
+        raise DomainError("RESPONSE_SPACE_NOT_FOUND", "事件中心不存在", 404)
     return space
 
 
@@ -75,16 +67,13 @@ def update_space(
         not space.triage_configuration_json or not space.handler_configuration_json
     ):
         raise DomainError("RESPONSE_SPACE_NOT_CONFIGURED", "请先保存分诊和处理配置", 409)
-    if status == "ACTIVE":
-        from talos.modules.response_spaces.application.configuration import (
-            validate_configuration,
-        )
+    if status == "ACTIVE" and space.status != "ACTIVE":
+        from talos.modules.response_spaces.application.configuration import validate_defaults
 
-        validate_configuration(db, space.triage_configuration_json)
-        validate_configuration(db, space.handler_configuration_json)
+        validate_defaults(db, space.triage_configuration_json, space.owner_user_id)
+        validate_defaults(db, space.handler_configuration_json, space.owner_user_id)
     conflict = db.scalar(
         select(ResponseSpace.id).where(
-            ResponseSpace.owner_user_id == current_user_id(),
             ResponseSpace.name == name,
             ResponseSpace.id != space_id,
         )
@@ -93,5 +82,17 @@ def update_space(
         raise DomainError("RESPONSE_SPACE_NAME_CONFLICT", "空间名称已存在", 409)
     space.name, space.status = name, status
     space.row_version += 1
-    db.flush()
+    return _flush(db, space)
+
+
+def _flush(db: Session, space: ResponseSpace) -> dict[str, object]:
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        if (
+            getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+            != "uq_response_space_name"
+        ):
+            raise
+        raise DomainError("RESPONSE_SPACE_NAME_CONFLICT", "空间名称已存在", 409) from exc
     return project(space)

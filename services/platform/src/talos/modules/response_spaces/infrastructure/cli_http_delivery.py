@@ -15,7 +15,7 @@ class CliHttpDelivery:
         if not client.base_url.host or client.base_url.scheme not in {"http", "https"}:
             raise ValueError("A platform base URL is required")
         self.client = client
-        self.path = f"response-spaces/{space_id}/events/cli-intake"
+        self.path = f"event-center/{space_id}/events/cli-intake"
         self.space_id = space_id
 
     def __call__(self, event: dict[str, Any]) -> dict[str, Any]:

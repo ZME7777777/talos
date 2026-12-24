@@ -18,7 +18,30 @@ from talos.modules.users.application.security import current_user_id
 from talos.shared.errors import DomainError
 
 
-def locate(db: Session, space_id: str, binding_id: str) -> dict:
+def execution_scope(db: Session, binding_id: str, space_id: str | None = None) -> tuple[str, str]:
+    scope = find_execution_scope(db, binding_id)
+    if scope is None or (space_id is not None and scope[0] != space_id):
+        raise DomainError("RESPONSE_SESSION_NOT_FOUND", "事件中心会话不存在", 404)
+    return scope
+
+
+def find_execution_scope(db: Session, binding_id: str) -> tuple[str, str] | None:
+    """Resolve the frozen executor from business records, never from request credentials."""
+    issues = select(ResponseIssue.space_id, ResponseIssue.owner_user_id).where(
+        ResponseIssue.primary_binding_id == binding_id
+    )
+    segments = select(ResponseTriageSession.space_id, ResponseTriageSession.owner_user_id).where(
+        ResponseTriageSession.binding_id == binding_id
+    )
+    rows = db.execute(issues.union_all(segments).limit(2)).all()
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise DomainError("RESPONSE_SESSION_NOT_FOUND", "事件中心会话不存在", 404)
+    return rows[0][0], rows[0][1]
+
+
+def locate(db: Session, space_id: str, binding_id: str) -> dict[str, str]:
     read_space(db, space_id)
     owner = current_user_id()
     issue = db.scalar(
@@ -40,7 +63,7 @@ def locate(db: Session, space_id: str, binding_id: str) -> dict:
         )
     )
     if issue is None and triage is None:
-        raise DomainError("RESPONSE_SESSION_NOT_FOUND", "该会话不属于当前响应空间", 404)
+        raise DomainError("RESPONSE_SESSION_NOT_FOUND", "该会话不属于当前事件中心", 404)
     binding = db.scalar(
         select(AgentConversationBinding).where(
             AgentConversationBinding.owner_user_id == owner,
@@ -52,14 +75,14 @@ def locate(db: Session, space_id: str, binding_id: str) -> dict:
         db.get(AgentWorkDirectoryVersion, binding.work_directory_version_id) if binding else None
     )
     if workspace is None or workspace.scope_key != "response-spaces" or version is None:
-        raise DomainError("RESPONSE_SESSION_NOT_READY", "响应会话绑定尚未就绪", 409)
+        raise DomainError("RESPONSE_SESSION_NOT_READY", "事件中心会话绑定尚未就绪", 409)
     directory = db.get(AgentWorkDirectory, version.work_directory_id)
     if (
         directory is None
         or directory.owner_user_id != owner
         or directory.workspace_id != workspace.id
     ):
-        raise DomainError("RESPONSE_SESSION_NOT_FOUND", "响应会话目录范围无效", 404)
+        raise DomainError("RESPONSE_SESSION_NOT_FOUND", "事件中心会话目录范围无效", 404)
     return {
         "space_id": space_id,
         "binding_id": binding_id,

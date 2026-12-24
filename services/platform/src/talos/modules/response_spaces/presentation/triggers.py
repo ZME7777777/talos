@@ -34,12 +34,12 @@ class ResponseTriggerPatternTestWrite(_Write):
     sample: str = Field(max_length=10_000)
 
 
-@router.get("/response-spaces/{space_id}/triggers")
+@router.get("/event-center/{space_id}/triggers")
 async def list_response_triggers(space_id: str, db: Db) -> list[dict[str, Any]]:
     return await run_sync(db, lambda session: service.list_triggers(session, space_id))
 
 
-@router.post("/response-spaces/{space_id}/triggers", status_code=201)
+@router.post("/event-center/{space_id}/triggers", status_code=201)
 async def create_response_trigger(
     space_id: str, payload: ResponseTriggerWrite, db: Db
 ) -> dict[str, Any]:
@@ -56,7 +56,7 @@ async def create_response_trigger(
     )
 
 
-@router.put("/response-spaces/{space_id}/triggers/{trigger_id}")
+@router.put("/event-center/{space_id}/triggers/{trigger_id}")
 async def update_response_trigger(
     space_id: str, trigger_id: str, payload: ResponseTriggerWrite, db: Db
 ) -> dict[str, Any]:
@@ -74,7 +74,7 @@ async def update_response_trigger(
     )
 
 
-@router.patch("/response-spaces/{space_id}/triggers/{trigger_id}/enabled")
+@router.patch("/event-center/{space_id}/triggers/{trigger_id}/enabled")
 async def set_response_trigger_enabled(
     space_id: str, trigger_id: str, payload: ResponseTriggerEnabledWrite, db: Db
 ) -> dict[str, Any]:
@@ -87,7 +87,7 @@ async def set_response_trigger_enabled(
 
 
 @router.delete(
-    "/response-spaces/{space_id}/triggers/{trigger_id}",
+    "/event-center/{space_id}/triggers/{trigger_id}",
     status_code=204,
     response_class=Response,
     response_model=None,
@@ -99,7 +99,7 @@ async def delete_response_trigger(space_id: str, trigger_id: str, db: Db) -> Non
     )
 
 
-@router.post("/response-spaces/{space_id}/triggers/test-pattern")
+@router.post("/event-center/{space_id}/triggers/test-pattern")
 async def test_response_trigger_pattern(
     space_id: str, payload: ResponseTriggerPatternTestWrite, db: Db
 ) -> dict[str, bool]:
@@ -122,7 +122,7 @@ class WebhookRotate(WebhookWrite):
     expected_row_version: int = Field(ge=1)
 
 
-@router.post("/response-spaces/{space_id}/webhook-secrets", status_code=201)
+@router.post("/event-center/{space_id}/webhook-secrets", status_code=201)
 async def create_webhook(space_id: str, payload: WebhookWrite, db: Db) -> dict[str, object]:
     return await run_sync(
         db,
@@ -132,7 +132,7 @@ async def create_webhook(space_id: str, payload: WebhookWrite, db: Db) -> dict[s
     )
 
 
-@router.put("/response-spaces/{space_id}/webhook-secrets/{secret_id}")
+@router.put("/event-center/{space_id}/webhook-secrets/{secret_id}")
 async def rotate_webhook(
     space_id: str, secret_id: str, payload: WebhookRotate, db: Db
 ) -> dict[str, object]:
@@ -149,7 +149,7 @@ async def rotate_webhook(
 
 
 @router.delete(
-    "/response-spaces/{space_id}/webhook-secrets/{secret_id}",
+    "/event-center/{space_id}/webhook-secrets/{secret_id}",
     status_code=204,
     response_class=Response,
     response_model=None,

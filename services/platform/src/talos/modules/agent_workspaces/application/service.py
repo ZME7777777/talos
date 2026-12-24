@@ -184,9 +184,7 @@ def _upgrade_memory_isolation(
 ) -> Path:
     """Safely add readonly-memory mount sources to a pre-FR-316 allocation."""
 
-    root = _verify_allocation(
-        allocation, workspace, require_memory_isolation=False
-    )
+    root = _verify_allocation(allocation, workspace, require_memory_isolation=False)
     for directory in _MEMORY_ISOLATION_DIRECTORIES:
         _ensure_directory(root / directory)
     return _verify_allocation(allocation, workspace)
@@ -354,9 +352,7 @@ def _reset_terminal_runtime_task(
 
 
 def _recover_managed_workspace_runtime_task(db: Session, scope_key: str) -> bool:
-    workspace = db.scalar(
-        select(AgentWorkspace).where(AgentWorkspace.scope_key == scope_key)
-    )
+    workspace = db.scalar(select(AgentWorkspace).where(AgentWorkspace.scope_key == scope_key))
     if workspace is None or workspace.desired_state != "RUNNING":
         return False
     runtime = db.scalar(
@@ -551,9 +547,9 @@ def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
 
 
 def ensure_response_agent_workspace(db: Session) -> AgentWorkspace:
-    """One dedicated shared runtime; response tenants isolate logical directories."""
+    """One dedicated shared runtime; event records determine logical directories."""
     return _ensure_managed_agent_workspace(
-        db, scope_key=_RESPONSE_SCOPE_KEY, display_name="响应空间运行环境"
+        db, scope_key=_RESPONSE_SCOPE_KEY, display_name="事件中心运行环境"
     )
 
 

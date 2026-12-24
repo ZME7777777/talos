@@ -10,7 +10,7 @@ def test_posts_to_fixed_space_and_preserves_authentication():
     def handle(request):
         assert (
             str(request.url)
-            == f"https://platform.test/api/v1/response-spaces/{SPACE}/events/cli-intake"
+            == f"https://platform.test/api/v1/event-center/{SPACE}/events/cli-intake"
         )
         assert request.headers["authorization"] == "Bearer test-credential"
         return httpx.Response(

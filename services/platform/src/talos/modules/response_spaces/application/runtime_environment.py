@@ -17,7 +17,7 @@ def _selected_environment(db: Session):
     identifier = settings.response_workspace_environment_version_id
     if not identifier:
         raise DomainError(
-            "RESPONSE_RUNTIME_ENVIRONMENT_REQUIRED", "请绑定响应空间专用终端环境的已发布版本", 409
+            "RESPONSE_RUNTIME_ENVIRONMENT_REQUIRED", "请绑定事件中心专用终端环境的已发布版本", 409
         )
     version = lock_referenceable_version(db, identifier)
     if version is None:

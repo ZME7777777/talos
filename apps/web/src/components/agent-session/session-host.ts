@@ -53,10 +53,10 @@ export const personalAssistantSessionHost: AgentSessionHost = scopedSessionHost(
 
 export function responseSpaceSessionHost(spaceId: string): AgentSessionHost {
   return scopedSessionHost(
-    `response-space:${spaceId}`,
+    `event-center:${spaceId}`,
     '事件中心',
-    `/response-spaces/${encodeURIComponent(spaceId)}/conversations`,
-    `talos.response-space:${spaceId}`,
+    `/event-center/${encodeURIComponent(spaceId)}/conversations`,
+    `talos.event-center:${spaceId}`,
   );
 }
 

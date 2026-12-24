@@ -13,7 +13,6 @@ from talos.modules.response_spaces.infrastructure.models import (
     ResponseIssueEvent,
     ResponseIssueEvidence,
 )
-from talos.modules.users.application.security import current_user_id
 from talos.shared.artifact_store import get_artifact_store
 from talos.shared.database import now, uid
 from talos.shared.errors import DomainError
@@ -22,7 +21,6 @@ from talos.shared.errors import DomainError
 def issue(db: Session, space_id: str, issue_id: str, *, lock: bool = False) -> ResponseIssue:
     read_space(db, space_id)
     query = select(ResponseIssue).where(
-        ResponseIssue.owner_user_id == current_user_id(),
         ResponseIssue.space_id == space_id,
         ResponseIssue.id == issue_id,
     )
@@ -59,7 +57,6 @@ def list_issues(db: Session, space_id: str, after_number: int, limit: int) -> di
     items = db.scalars(
         select(ResponseIssue)
         .where(
-            ResponseIssue.owner_user_id == current_user_id(),
             ResponseIssue.space_id == space_id,
             ResponseIssue.issue_number > after_number,
         )
@@ -80,7 +77,6 @@ def create_issue(db: Session, space_id: str, title: str, service_key: str | None
     number = (
         db.scalar(
             select(func.max(ResponseIssue.issue_number)).where(
-                ResponseIssue.owner_user_id == current_user_id(),
                 ResponseIssue.space_id == space_id,
             )
         )
@@ -88,7 +84,7 @@ def create_issue(db: Session, space_id: str, title: str, service_key: str | None
     )
     item = ResponseIssue(
         id=uid(),
-        owner_user_id=current_user_id(),
+        owner_user_id=space.handler_configuration_json.get("configured_by", space.owner_user_id),
         space_id=space_id,
         issue_number=number + 1,
         title=title,
@@ -115,7 +111,6 @@ def append_evidence(
         raise DomainError("VERSION_CONFLICT", "问题已更新，请重新读取", 409)
     event = db.scalar(
         select(ResponseEvent).where(
-            ResponseEvent.owner_user_id == current_user_id(),
             ResponseEvent.space_id == space_id,
             ResponseEvent.id == source_event_id,
         )
@@ -124,7 +119,6 @@ def append_evidence(
         raise DomainError("RESPONSE_EVENT_NOT_FOUND", "事件不存在", 404)
     existing = db.scalar(
         select(ResponseIssueEvidence).where(
-            ResponseIssueEvidence.owner_user_id == current_user_id(),
             ResponseIssueEvidence.space_id == space_id,
             ResponseIssueEvidence.issue_id == issue_id,
             ResponseIssueEvidence.source_event_id == event.id,
@@ -137,7 +131,7 @@ def append_evidence(
         item.attention_version += 1
     entry = ResponseIssueEvidence(
         id=uid(),
-        owner_user_id=current_user_id(),
+        owner_user_id=item.owner_user_id,
         space_id=space_id,
         issue_id=issue_id,
         version=item.evidence_version,
@@ -152,7 +146,7 @@ def append_evidence(
     db.add(
         ResponseIssueEvent(
             id=uid(),
-            owner_user_id=current_user_id(),
+            owner_user_id=item.owner_user_id,
             space_id=space_id,
             issue_id=issue_id,
             event_id=event.id,
@@ -172,7 +166,6 @@ def evidence(
     entries = db.scalars(
         select(ResponseIssueEvidence)
         .where(
-            ResponseIssueEvidence.owner_user_id == current_user_id(),
             ResponseIssueEvidence.space_id == space_id,
             ResponseIssueEvidence.issue_id == issue_id,
             ResponseIssueEvidence.version > after_version,
@@ -210,15 +203,17 @@ def original_event(db: Session, space_id: str, event_id: str) -> dict[str, Any]:
     read_space(db, space_id)
     event = db.scalar(
         select(ResponseEvent).where(
-            ResponseEvent.owner_user_id == current_user_id(),
             ResponseEvent.space_id == space_id,
             ResponseEvent.id == event_id,
         )
     )
     if event is None:
         raise DomainError("RESPONSE_EVENT_NOT_FOUND", "事件不存在", 404)
-    prefix = f"response-spaces/{current_user_id()}/{space_id}/events/{event.id}/"
-    if not event.original_payload_ref.startswith(prefix):
+    suffix = f"{space_id}/events/{event.id}/{event.payload_sha256}.json"
+    if event.original_payload_ref not in {
+        f"event-center/{suffix}",
+        f"response-spaces/{event.owner_user_id}/{suffix}",
+    }:
         raise DomainError("RESPONSE_EVENT_STORAGE_INVALID", "原始事件引用无效", 409)
     raw = get_artifact_store().read(event.original_payload_ref)
     if hashlib.sha256(raw).hexdigest() != event.payload_sha256:
@@ -231,27 +226,29 @@ def original_event(db: Session, space_id: str, event_id: str) -> dict[str, Any]:
     }
 
 
+def has_current_link(issue_id: str):
+    # Multiple relation revisions can point to one source. Avoid DISTINCT over
+    # the event's JSON payload, which has no PostgreSQL equality operator.
+    return (
+        select(ResponseIssueEvent.id)
+        .where(
+            ResponseIssueEvent.space_id == ResponseEvent.space_id,
+            ResponseIssueEvent.event_id == ResponseEvent.id,
+            ResponseIssueEvent.issue_id == issue_id,
+            ResponseIssueEvent.is_current.is_(True),
+        )
+        .exists()
+    )
+
+
 def linked_events(
     db: Session, space_id: str, issue_id: str, *, offset: int, limit: int
 ) -> dict[str, Any]:
     """List actual current event links; evidence revisions are a separate view."""
     issue(db, space_id, issue_id)
-    owner = current_user_id()
     query = (
         select(ResponseEvent)
-        .join(
-            ResponseIssueEvent,
-            (ResponseIssueEvent.owner_user_id == ResponseEvent.owner_user_id)
-            & (ResponseIssueEvent.space_id == ResponseEvent.space_id)
-            & (ResponseIssueEvent.event_id == ResponseEvent.id),
-        )
-        .where(
-            ResponseIssueEvent.owner_user_id == owner,
-            ResponseIssueEvent.space_id == space_id,
-            ResponseIssueEvent.issue_id == issue_id,
-            ResponseIssueEvent.is_current.is_(True),
-        )
-        .distinct()
+        .where(ResponseEvent.space_id == space_id, has_current_link(issue_id))
         .order_by(ResponseEvent.received_at.desc(), ResponseEvent.id.desc())
         .offset(offset)
         .limit(limit + 1)
@@ -259,7 +256,6 @@ def linked_events(
     rows = db.scalars(query).all()
     total = db.scalar(
         select(func.count(func.distinct(ResponseIssueEvent.event_id))).where(
-            ResponseIssueEvent.owner_user_id == owner,
             ResponseIssueEvent.space_id == space_id,
             ResponseIssueEvent.issue_id == issue_id,
             ResponseIssueEvent.is_current.is_(True),

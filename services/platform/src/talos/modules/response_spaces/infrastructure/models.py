@@ -26,11 +26,11 @@ from talos.shared.database import Base, now, uid
 
 
 class ResponseSpace(Base):
-    """One user's isolated event intake and response boundary."""
+    """Shared event center. The creator remains the provenance of its intake records."""
 
     __tablename__ = "response_spaces"
     __table_args__ = (
-        UniqueConstraint("owner_user_id", "name", name="uq_response_space_owner_name"),
+        UniqueConstraint("name", name="uq_response_space_name"),
         UniqueConstraint("owner_user_id", "id", name="uq_response_space_owner_id"),
         CheckConstraint("length(trim(name)) > 0", name="ck_response_space_name_nonblank"),
         CheckConstraint(
@@ -106,17 +106,15 @@ class ResponseIssue(Base):
     __tablename__ = "response_issues"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["owner_user_id", "space_id"],
-            ["response_spaces.owner_user_id", "response_spaces.id"],
+            ["space_id"],
+            ["response_spaces.id"],
             ondelete="CASCADE",
             name="fk_response_issue_owner_space",
         ),
         UniqueConstraint(
             "owner_user_id", "space_id", "id", name="uq_response_issue_owner_space_id"
         ),
-        UniqueConstraint(
-            "owner_user_id", "space_id", "issue_number", name="uq_response_issue_space_number"
-        ),
+        UniqueConstraint("space_id", "issue_number", name="uq_response_issue_space_number"),
         UniqueConstraint(
             "owner_user_id", "primary_binding_id", name="uq_response_issue_primary_binding"
         ),
@@ -180,6 +178,7 @@ class ResponseEvent(Base):
             ondelete="RESTRICT",
             name="fk_response_event_owner_trigger",
         ),
+        UniqueConstraint("space_id", "id", name="uq_response_event_space_id"),
         UniqueConstraint(
             "owner_user_id", "space_id", "source_key", name="uq_response_event_space_source"
         ),
@@ -222,8 +221,8 @@ class ResponseIssueEvent(Base):
             name="fk_response_issue_event_issue_scope",
         ),
         ForeignKeyConstraint(
-            ["owner_user_id", "space_id", "event_id"],
-            ["response_events.owner_user_id", "response_events.space_id", "response_events.id"],
+            ["space_id", "event_id"],
+            ["response_events.space_id", "response_events.id"],
             ondelete="CASCADE",
             name="fk_response_issue_event_event_scope",
         ),
@@ -261,8 +260,8 @@ class ResponseIssueEvidence(Base):
             name="fk_response_issue_evidence_issue_scope",
         ),
         ForeignKeyConstraint(
-            ["owner_user_id", "space_id", "source_event_id"],
-            ["response_events.owner_user_id", "response_events.space_id", "response_events.id"],
+            ["space_id", "source_event_id"],
+            ["response_events.space_id", "response_events.id"],
             ondelete="RESTRICT",
             name="fk_response_issue_evidence_source_event_scope",
         ),
@@ -302,13 +301,12 @@ class ResponseTriageSession(Base):
     __tablename__ = "response_triage_sessions"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["owner_user_id", "space_id"],
-            ["response_spaces.owner_user_id", "response_spaces.id"],
+            ["space_id"],
+            ["response_spaces.id"],
             ondelete="CASCADE",
             name="fk_response_triage_session_owner_space",
         ),
         UniqueConstraint(
-            "owner_user_id",
             "space_id",
             "business_date",
             "segment_no",
@@ -413,8 +411,8 @@ class ResponseTriageBatchEvent(Base):
             name="fk_response_triage_batch_event_batch_scope",
         ),
         ForeignKeyConstraint(
-            ["owner_user_id", "space_id", "event_id"],
-            ["response_events.owner_user_id", "response_events.space_id", "response_events.id"],
+            ["space_id", "event_id"],
+            ["response_events.space_id", "response_events.id"],
             ondelete="RESTRICT",
             name="fk_response_triage_batch_event_event_scope",
         ),
@@ -427,7 +425,6 @@ class ResponseTriageBatchEvent(Base):
         ),
         Index(
             "uq_response_triage_event_claim",
-            "owner_user_id",
             "space_id",
             "event_id",
             unique=True,
@@ -458,7 +455,6 @@ Index(
 )
 Index(
     "uq_response_triage_batch_one_active_per_space",
-    ResponseTriageBatch.__table__.c.owner_user_id,
     ResponseTriageBatch.__table__.c.space_id,
     unique=True,
     postgresql_where=ResponseTriageBatch.state.in_(["CLAIMED", "DISPATCHING", "RUNNING"]),
@@ -690,8 +686,8 @@ class ResponseMcpConnection(Base):
             "owner_user_id", "binding_id", "role", name="uq_response_mcp_binding_role"
         ),
         ForeignKeyConstraint(
-            ["owner_user_id", "space_id"],
-            ["response_spaces.owner_user_id", "response_spaces.id"],
+            ["space_id"],
+            ["response_spaces.id"],
             ondelete="RESTRICT",
             name="fk_response_mcp_connection_space",
         ),

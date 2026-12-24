@@ -47,7 +47,7 @@ const nav = [
   { view: 'runs' as const, label: '流程运行', icon: AudioLines },
   { view: 'schedules' as const, label: '定时调度', icon: CalendarClock },
   { view: 'cases' as const, label: '场景空间', icon: Box },
-  { view: 'response-spaces' as const, label: '事件中心', icon: Rss },
+  { view: 'event-center' as const, label: '事件中心', icon: Rss },
   { view: 'capabilities' as const, label: '能力仓库', icon: Library },
   { view: 'agent-workbench' as const, label: 'AI 工作台', icon: MessagesSquare },
 ];
@@ -121,9 +121,9 @@ export function App() {
   const tabsUser = useRef<AuthUser | null>(null);
   useEffect(() => {
     const onCaseRoute = /^\/cases\/[^/]+\/conversations\/[^/]+$/.test(withoutDeploymentBase(window.location.pathname));
-    const onResponseSpaceRoute = /^\/response-spaces\/[^/]+\/conversations\/[^/]+$/.test(withoutDeploymentBase(window.location.pathname));
+    const onResponseSpaceRoute = /^\/event-center(?:\/|$)/.test(withoutDeploymentBase(window.location.pathname));
     if (onCaseRoute || new URLSearchParams(window.location.search).get('view') === 'cases') setView('cases');
-    if (onResponseSpaceRoute) setView('response-spaces');
+    if (onResponseSpaceRoute) setView('event-center');
   }, [setView]);
   const restoreContextTabs = useCallback((nextUser: AuthUser) => {
     const saved = readContextTabs(nextUser);
@@ -248,7 +248,15 @@ export function App() {
     /^\/flow-runs\/([^/]+)\/nodes\/([^/]+)\/attempts\/([^/]+)\/agent-sessions(?:\/([^/]+))?$/,
   );
   const caseSessionRoute = routePathname.match(/^\/cases\/([^/]+)\/conversations\/([^/]+)$/);
-  const responseSpaceSessionRoute = routePathname.match(/^\/response-spaces\/([^/]+)\/conversations\/([^/]+)$/);
+  const eventPath = /^\/event-center(?:\/|$)/.test(routePathname);
+  const lastEventPath = useRef('/event-center');
+  useLayoutEffect(() => {
+    if (eventPath) {
+      lastEventPath.current = routePathname;
+      setView('event-center');
+    }
+  }, [eventPath, routePathname, setView]);
+  const responseSpaceSessionRoute = routePathname.match(/^\/event-center\/([^/]+)\/conversations\/([^/]+)$/);
   const flowRunRouteId = flowRunRoute?.runId;
   const nodeSessionLocation = nodeSessionRoute
     ? flowRunLocationFromState(window.history.state) ?? { runId: decodeURIComponent(nodeSessionRoute[1]) }
@@ -423,6 +431,12 @@ export function App() {
   };
   const selectView = async (next: typeof view) => {
     setSettingsOpen(false);
+    if (next === 'event-center') {
+      if (!eventPath) navigate(lastEventPath.current);
+      setView(next);
+      return true;
+    }
+    if (eventPath && next !== 'agent-workbench') navigate('/', true);
     if (next === 'agent-workbench') {
       if (user?.can_use_agent_sessions === false) {
         leaveAgentRoute();
@@ -514,13 +528,13 @@ export function App() {
       title: `${tab.label} · ${tab.path}`, active: activeFlowRunTabId === tab.id,
       onSelect: () => { void selectFlowRunTab(tab.id); }, onClose: () => closeContextTab(contextTab) }] : [];
   });
-  const pageGroup = responseSpaceSessionRoute ? 'response-spaces' : activeFlowRunTabId ? `run:${activeFlowRunTabId}` : personalAssistantRoute ? 'personal-assistant' : isAgentRoute ? 'agent-workbench' : renderedView;
+  const pageGroup = responseSpaceSessionRoute ? 'event-session' : activeFlowRunTabId ? `run:${activeFlowRunTabId}` : personalAssistantRoute ? 'personal-assistant' : isAgentRoute ? 'agent-workbench' : renderedView;
   const pageKey = responseSpaceSessionRoute ? `response-session:${responseSpaceSessionRoute.slice(1).join(':')}` : nodeSessionRoute ? `node-session:${nodeSessionRoute.slice(1).join(':')}`
     : personalAssistantRoute && canUseAgentSessions ? 'personal-assistant'
       : directAgentRoute && canUseAgentSessions ? 'agent-workbench'
     : renderedView === 'workbench' ? `workbench:${activeFlowRunTabId ?? selectedRunId}` : renderedView;
-  const retainedGroups = [...visibleNav.map(item => item.view), ...openSettingsViews, ...openFlowRunTabs.map(tab => `run:${tab.id}`)];
+  const retainedGroups = ['event-session', ...visibleNav.map(item => item.view), ...openSettingsViews, ...openFlowRunTabs.map(tab => `run:${tab.id}`)];
   return <div className={`app-shell${isAgentRoute ? ' agent-workbench-shell' : ''}`}><header className="topbar" onDoubleClick={toggleFullscreenFromTopbar}><button type="button" className="brand" aria-label="重新加载当前页面数据" title="重新加载当前页面数据（保持全屏）" onClick={() => void reloadCurrentContent()}><span className="brand-mark"><Hexagon size={22} fill="currentColor"/></span><span>Talos</span></button><TopbarTabs key={user.id} userId={user.id} fixedTabs={visibleNav.map(item => ({ id: item.view, label: item.label, icon: item.icon, active: !activeFlowRunTabId && (isAgentRoute ? item.view === 'agent-workbench' : renderedView === item.view), onSelect: () => { void selectView(item.view); } }))} temporaryTabs={temporaryTabs} onPromote={promoteContextTab}/><div className="topbar-actions"><div className="account-menu" ref={settingsMenu}><button type="button" className={`account-trigger${settingsActive ? ' active' : ''}`} aria-label="账户与设置" aria-haspopup="menu" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><span className="account-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span><span className="account-identity"><b>{user.username}</b><small>{user.is_super_admin ? '超级管理员' : '普通用户'}</small></span><ChevronDown size={13} className={settingsOpen ? 'rotated' : ''}/></button>{settingsOpen && <ViewportPopover ref={settingsPopover} anchor={() => settingsMenu.current?.querySelector('.account-trigger')} align="end" gap={0} matchAnchorWidth className="settings-popover account-popover" role="menu" aria-label="账户与设置"><div className="account-popover-heading"><Settings size={14}/><b>平台设置</b></div>{accountSettingsNav.map(item => <button type="button" role="menuitem" title={item.description} key={item.view} className={renderedView === item.view && !isAgentRoute && !flowRunRouteId ? 'active' : ''} onClick={() => selectSettingsView(item.view)}><span className="settings-item-icon"><item.icon size={15}/></span><b>{item.label}</b></button>)}<button type="button" role="menuitem" title="结束当前平台会话" className="account-logout" onClick={() => void logout()}><span className="settings-item-icon"><LogOut size={15}/></span><b>退出登录</b></button></ViewportPopover>}</div></div></header>
-    <RetainedPages key={`${user.id}:${contentReloadVersion}`} activeKey={pageKey} group={pageGroup} retainedGroups={retainedGroups} fallback={<PageLoading/>}>{responseSpaceSessionRoute ? <ResponseSpaceSessionPage spaceId={decodeURIComponent(responseSpaceSessionRoute[1])} bindingId={decodeURIComponent(responseSpaceSessionRoute[2])} onNavigate={navigate} onReturn={() => navigate(`/response-spaces/${encodeURIComponent(decodeURIComponent(responseSpaceSessionRoute[1]))}`)}/> : isAgentRoute ? nodeSessionRoute ? <FlowNodeSessionPage flowRunId={decodeURIComponent(nodeSessionRoute[1])} nodeRunId={decodeURIComponent(nodeSessionRoute[2])} attemptId={decodeURIComponent(nodeSessionRoute[3])} onNavigate={navigate}/> : personalAssistantRoute ? <PersonalAssistantPage onNavigate={navigate} onOpenMemorySettings={() => { void selectSettingsView('personal-assistant'); }}/> : <AgentWorkbenchPage onNavigate={navigate}/> : <>{renderedView === 'nodes' && <NodesPage onRegisterLeaveGuard={registerNodeLeaveGuard} onDraftStateChange={onNodeDraftStateChange}/>}{renderedView === 'response-spaces' && <ResponseSpacesPage onNavigate={navigate} sessionRoute={responseSpaceSessionRoute ? { spaceId: decodeURIComponent(responseSpaceSessionRoute[1]), bindingId: decodeURIComponent(responseSpaceSessionRoute[2]) } : undefined}/>}{renderedView === 'capabilities' && <CapabilitiesPage/>}{renderedView === 'environments' && <TerminalEnvironmentsPage/>}{renderedView === 'credentials' && <CredentialsPage/>}{renderedView === 'personal-assistant' && <PersonalAssistantSettingsPage onNavigate={navigate}/>}{renderedView === 'ldap-users' && user.is_super_admin && <LdapUsersPage/>}{renderedView === 'flows' && <FlowsPage/>}{renderedView === 'runs' && <RunsPage/>}{renderedView === 'cases' && <CasesPage onNavigate={navigate} sessionRoute={caseSessionRoute ? { caseId: decodeURIComponent(caseSessionRoute[1]), bindingId: decodeURIComponent(caseSessionRoute[2]) } : undefined}/>}{renderedView === 'schedules' && <SchedulesPage/>}{renderedView === 'models' && <ModelsPage/>}{renderedView === 'model-capabilities' && user.is_super_admin && <ModelCapabilitiesPage/>}{renderedView === 'workbench' && <WorkbenchPage key={activeFlowRunTabId ?? selectedRunId} location={activeFlowRunLocation}/>}</>}</RetainedPages>
+    <RetainedPages key={`${user.id}:${contentReloadVersion}`} activeKey={pageKey} group={pageGroup} retainedGroups={retainedGroups} fallback={<PageLoading/>}>{responseSpaceSessionRoute ? <ResponseSpaceSessionPage spaceId={decodeURIComponent(responseSpaceSessionRoute[1])} bindingId={decodeURIComponent(responseSpaceSessionRoute[2])} onNavigate={navigate} onReturn={() => navigate(`/event-center/${encodeURIComponent(decodeURIComponent(responseSpaceSessionRoute[1]))}`)}/> : isAgentRoute ? nodeSessionRoute ? <FlowNodeSessionPage flowRunId={decodeURIComponent(nodeSessionRoute[1])} nodeRunId={decodeURIComponent(nodeSessionRoute[2])} attemptId={decodeURIComponent(nodeSessionRoute[3])} onNavigate={navigate}/> : personalAssistantRoute ? <PersonalAssistantPage onNavigate={navigate} onOpenMemorySettings={() => { void selectSettingsView('personal-assistant'); }}/> : <AgentWorkbenchPage onNavigate={navigate}/> : <>{renderedView === 'nodes' && <NodesPage onRegisterLeaveGuard={registerNodeLeaveGuard} onDraftStateChange={onNodeDraftStateChange}/>}{renderedView === 'event-center' && <ResponseSpacesPage onNavigate={navigate} routeSpaceId={eventPath ? routePathname.split("/")[2] : undefined}/>}{renderedView === 'capabilities' && <CapabilitiesPage/>}{renderedView === 'environments' && <TerminalEnvironmentsPage/>}{renderedView === 'credentials' && <CredentialsPage/>}{renderedView === 'personal-assistant' && <PersonalAssistantSettingsPage onNavigate={navigate}/>}{renderedView === 'ldap-users' && user.is_super_admin && <LdapUsersPage/>}{renderedView === 'flows' && <FlowsPage/>}{renderedView === 'runs' && <RunsPage/>}{renderedView === 'cases' && <CasesPage onNavigate={navigate} sessionRoute={caseSessionRoute ? { caseId: decodeURIComponent(caseSessionRoute[1]), bindingId: decodeURIComponent(caseSessionRoute[2]) } : undefined}/>}{renderedView === 'schedules' && <SchedulesPage/>}{renderedView === 'models' && <ModelsPage/>}{renderedView === 'model-capabilities' && user.is_super_admin && <ModelCapabilitiesPage/>}{renderedView === 'workbench' && <WorkbenchPage key={activeFlowRunTabId ?? selectedRunId} location={activeFlowRunLocation}/>}</>}</RetainedPages>
   </div>;
 }

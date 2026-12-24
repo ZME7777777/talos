@@ -13,13 +13,11 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from talos.modules.response_spaces.application.triggers import _space
+from talos.modules.response_spaces.application.spaces import read_space
 from talos.modules.response_spaces.infrastructure.models import (
     ResponseEvent,
-    ResponseSpace,
     ResponseTrigger,
 )
-from talos.modules.users.application.security import current_user_id
 from talos.shared.application.transactions import register_rollback_action
 from talos.shared.artifact_store import get_artifact_store
 from talos.shared.database import now
@@ -42,16 +40,10 @@ def ingest_feishu_message(
 ) -> dict[str, Any]:
     """Store one already-authenticated Feishu message with source idempotency."""
 
-    owner_user_id = current_user_id()
-    space = _space(db, space_id, owner_user_id)
-    db.execute(
-        select(ResponseSpace.id)
-        .where(ResponseSpace.owner_user_id == owner_user_id, ResponseSpace.id == space_id)
-        .with_for_update()
-    )
-    db.refresh(space)
+    space = read_space(db, space_id, lock=True)
+    owner_user_id = space.owner_user_id
     if space.status == "ARCHIVED":
-        raise DomainError("RESPONSE_SPACE_NOT_ACCEPTING_EVENTS", "响应空间当前未接收事件", 409)
+        raise DomainError("RESPONSE_SPACE_NOT_ACCEPTING_EVENTS", "事件中心当前未接收事件", 409)
     if len(normalized_content) > MAX_RAW_EVENT_BYTES:
         raise DomainError("RESPONSE_EVENT_TOO_LARGE", "事件正文超过 256 KiB", 413)
 
@@ -103,7 +95,7 @@ def ingest_feishu_message(
     digest = hashlib.sha256(message_bytes).hexdigest()
 
     event_id = str(uuid4())
-    storage_key = f"response-spaces/{owner_user_id}/{space_id}/events/{event_id}/{digest}.json"
+    storage_key = f"event-center/{space_id}/events/{event_id}/{digest}.json"
     get_artifact_store().put(storage_key, message_bytes)
     register_rollback_action(db, lambda key=storage_key: get_artifact_store().delete(key))
     event = ResponseEvent(

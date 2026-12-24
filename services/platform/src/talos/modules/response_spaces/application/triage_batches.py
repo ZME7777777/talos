@@ -23,12 +23,13 @@ ACTIVE_BATCH_STATES = ("PENDING", "CLAIMED", "DISPATCHING", "RUNNING", "RETRY")
 def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> str | None:
     owner = current_user_id()
     space = read_space(db, space_id, lock=True)
+    if owner != space.triage_configuration_json.get("configured_by", space.owner_user_id):
+        return None
     if space.status != "ACTIVE":
         return None
     if db.scalar(
         select(ResponseTriageBatch.id)
         .where(
-            ResponseTriageBatch.owner_user_id == owner,
             ResponseTriageBatch.space_id == space_id,
             ResponseTriageBatch.state.in_(ACTIVE_BATCH_STATES),
         )
@@ -40,7 +41,6 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
     if db.scalar(
         select(ResponseTriageSession.id)
         .where(
-            ResponseTriageSession.owner_user_id == owner,
             ResponseTriageSession.space_id == space_id,
             ResponseTriageSession.state == "ACTIVE",
         )
@@ -51,7 +51,6 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
     events = db.scalars(
         select(ResponseEvent)
         .where(
-            ResponseEvent.owner_user_id == owner,
             ResponseEvent.space_id == space_id,
             ResponseEvent.rule_matched.is_(True),
             ResponseEvent.triage_state == "PENDING",
@@ -77,7 +76,6 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
     session = db.scalar(
         select(ResponseTriageSession)
         .where(
-            ResponseTriageSession.owner_user_id == owner,
             ResponseTriageSession.space_id == space_id,
             ResponseTriageSession.business_date == day,
             ResponseTriageSession.state.in_(["WAITING", "ACTIVE"]),
@@ -95,7 +93,6 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
     if session is None:
         old = db.scalars(
             select(ResponseTriageSession).where(
-                ResponseTriageSession.owner_user_id == owner,
                 ResponseTriageSession.space_id == space_id,
                 ResponseTriageSession.state.in_(["WAITING", "ACTIVE"]),
             )
@@ -105,7 +102,6 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
         segment = (
             db.scalar(
                 select(func.max(ResponseTriageSession.segment_no)).where(
-                    ResponseTriageSession.owner_user_id == owner,
                     ResponseTriageSession.space_id == space_id,
                     ResponseTriageSession.business_date == day,
                 )

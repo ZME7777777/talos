@@ -43,7 +43,7 @@ def test_update_without_secret_values_preserves_existing_encrypted_values():
     db = Mock()
     with (
         patch(PREFIX + "connection", return_value=item),
-        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(owner_user_id="creator")),
         patch(PREFIX + "encrypt_secret") as encrypt,
     ):
         result = feishu_connections.save(
@@ -68,7 +68,7 @@ def test_pinned_cli_connection_does_not_require_callback_credentials():
     db = Mock()
     with (
         patch(PREFIX + "connection", return_value=None),
-        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(owner_user_id="creator")),
         patch(
             PREFIX + "get_settings",
             return_value=SimpleNamespace(response_collector_app_id="cli_owned"),

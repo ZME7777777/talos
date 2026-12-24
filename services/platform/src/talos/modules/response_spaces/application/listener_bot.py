@@ -19,14 +19,14 @@ def read(db):
         "secret_configured": bool(item and item.encrypted_app_secret),
         "enabled": item.enabled if item else False,
         "row_version": item.row_version if item else 0,
-        "can_manage": bool(principal and principal.is_super_admin),
+        "can_manage": principal is not None,
     }
 
 
 def save(db, *, app_id, app_secret, enabled, expected_row_version):
     principal = current_principal()
-    if principal is None or not principal.is_super_admin:
-        raise DomainError("FORBIDDEN", "只有管理员可以配置监听机器人", 403)
+    if principal is None:
+        raise DomainError("FORBIDDEN", "请先登录", 403)
     if re.fullmatch(r"cli_[A-Za-z0-9]{1,116}", app_id) is None:
         raise DomainError("RESPONSE_LISTENER_APP_INVALID", "App ID 无效", 422)
     # Serialize the absent-row case as well as updates; singleton PK alone

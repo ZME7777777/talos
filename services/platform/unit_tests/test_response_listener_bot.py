@@ -21,9 +21,9 @@ def test_read_never_exposes_ciphertext_or_plaintext():
     assert "encrypted_app_secret" not in value
 
 
-def test_non_admin_cannot_write_shared_listener():
+def test_anonymous_cannot_write_shared_listener():
     db = Mock()
-    with patch(PREFIX + "current_principal", return_value=SimpleNamespace(is_super_admin=False)):
+    with patch(PREFIX + "current_principal", return_value=None):
         with pytest.raises(DomainError) as error:
             listener_bot.save(
                 db, app_id="cli_test", app_secret="secret", enabled=True, expected_row_version=0
@@ -51,7 +51,7 @@ def test_secret_rotation_is_encrypted_and_increments_version():
     )
     db.get.return_value = item
     with (
-        patch(PREFIX + "current_principal", return_value=SimpleNamespace(is_super_admin=True)),
+        patch(PREFIX + "current_principal", return_value=SimpleNamespace(is_super_admin=False)),
         patch(PREFIX + "current_user_id", return_value="admin"),
         patch(PREFIX + "encrypt_secret", return_value=b"new-cipher") as encrypt,
     ):

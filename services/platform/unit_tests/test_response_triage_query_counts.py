@@ -21,7 +21,7 @@ def test_session_projection_uses_bounded_aggregate_for_counts():
     db = Mock()
     db.scalars.return_value = SimpleNamespace(all=lambda: [row])
     db.execute.return_value.all.return_value = [("triage-session", 2, 3, 2)]
-    with patch(PREFIX + "read_space"), patch(PREFIX + "current_user_id", return_value="owner"):
+    with patch(PREFIX + "read_space"):
         result = sessions(db, "space", 0, 50)
     assert result["items"] == [
         {
