@@ -19416,3 +19416,18 @@ GPT-6 使用实际 ID 和 SDK 家族能力，走原有流式 Responses。已锁�
 单一 Alembic head 和 diff 检查。模拟上游 9 个可见模型全部保留，另 2 个隐藏项被排除。
 受影响源码 Pyright 报错从基线 140 项降至 137 项，无新增。未部署、未进行真实账号
 刷新或推理请求。部署需先应用 0236 并同步更新 api、stream-api 和 worker。
+
+### Windows Agent Workspace Runtime 注册 UID 10001 — DONE（2026-12-24 已部署）
+
+Talos 提交 `0717c589d44db79ffa6d3ee16c96f36e1164f0ae`，沿用 OpenHands baseline
+`c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5`。实际运行镜像为
+`sha256:e2002d8f0fc1bbc57be113d81539b27b6c1991fdb32e730d71f6f72792a1e20f`。
+契约探针通过，四包均为 1.58.2，server_info.build_git_sha 和 provenance 与 source lock 一致。
+
+确认无活跃任务并备份原生状态、保留回滚镜像后，通过平台将目标工作区从第 196 代切换至
+第 197 代。新实例 ACTIVE 且可写，平台就绪检查返回 200。695 条会话状态分布及 7 个持久
+挂载保持一致，原会话的绑定、原生 ID、事件锚点和 75 条事件计数保持，readiness 为 finished。
+
+只读容器中 UID 10001 可解析，`ssh -G` 通过。原会话使用更新后的 Git 技能和已绑定的
+HTTP 协议，两个目标仓库均通过 `git ls-remote` 读到 HEAD。单独以 SSH 严格校验直连时，
+因缺少已信任的 GitLab ED25519 主机密钥而停止，未关闭校验或写入信任记录。
