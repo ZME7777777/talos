@@ -8,6 +8,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+DEFAULT_CODEX_CLIENT_VERSION = "0.177.1"
+
 
 class Settings(BaseSettings):
     """Process configuration; created once by a bootstrap entrypoint."""
@@ -22,6 +24,9 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     log_level: str = "INFO"
+    codex_client_version: str = Field(
+        default=DEFAULT_CODEX_CLIENT_VERSION, pattern=r"^[0-9]+\.[0-9]+\.[0-9]+$", max_length=32
+    )
     public_base_url: str = "http://localhost:5173"
     # Explicitly pinned catalog version and trusted endpoint, configured together.
     agent_history_mcp_capability_version_id: str = ""

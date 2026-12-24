@@ -118,7 +118,10 @@ async def _discover_codex(
         db, lambda session: service.codex_runtime_credentials(session, provider_id)
     )
     return await discover_codex_model_profiles(
-        container.http, credentials.access_token, credentials.account_id
+        container.http,
+        credentials.access_token,
+        credentials.account_id,
+        container.settings.codex_client_version,
     )
 
 
@@ -147,7 +150,10 @@ async def poll_codex_oauth(provider_id: str, db: Db, container: ContainerDep) ->
     )
     try:
         models = await discover_codex_model_profiles(
-            container.http, tokens.access_token, tokens.account_id
+            container.http,
+            tokens.access_token,
+            tokens.account_id,
+            container.settings.codex_client_version,
         )
         provider = await run_sync(
             db, lambda session: service.sync_codex_models(session, provider_id, models)

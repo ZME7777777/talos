@@ -130,6 +130,16 @@ def resolve_runtime_selection(
     provider default) is used. Explicit selections are conversation-scoped.
     """
 
+    model, effort = _resolve_provider_model(db, node, requested_model, requested_reasoning_effort)
+    return (model.model_name if model is not None else None), effort
+
+
+def _resolve_provider_model(
+    db: Session,
+    node: dict[str, Any],
+    requested_model: str | None,
+    requested_reasoning_effort: str | None,
+) -> tuple[ProviderModel | None, str | None]:
     asset = cast(dict[str, Any], node.get("asset") or {})
     executor = cast(dict[str, Any], asset.get("executor") or {})
     provider_id = str(executor.get("model_provider_id") or "")
@@ -182,7 +192,7 @@ def resolve_runtime_selection(
                 "supported_reasoning_efforts": supported,
             },
         )
-    return model.model_name, effort
+    return model, effort
 
 
 def runtime_provider(
@@ -203,17 +213,19 @@ def runtime_provider(
             ),
             422,
         )
-    selected_model, selected_effort = resolve_runtime_selection(
-        db, node, model_name, reasoning_effort
-    )
-    if selected_model is None:
+    selected, selected_effort = _resolve_provider_model(db, node, model_name, reasoning_effort)
+    if selected is None:
         raise DomainError(
             "MODEL_UNAVAILABLE",
             "The selected model is unavailable for this runtime",
             422,
         )
+    selected_model = selected.model_name
     provider = get_provider(db, provider_id)
     if provider.auth_type == "CODEX_OAUTH":
+        # Credential rotation may release the transaction and expire ORM rows.
+        context_window = selected.codex_context_window
+        selected_effort = selected_effort or selected.default_reasoning_effort
         credentials = codex_runtime_credentials(db, provider_id)
         headers = {
             "originator": "codex_cli_rs",
@@ -228,6 +240,7 @@ def runtime_provider(
             model=selected_model,
             api_key=credentials.access_token,
             auth_type="CODEX_OAUTH",
+            codex_context_window=context_window,
             api_protocol="RESPONSES",
             extra_headers=headers,
             reasoning_effort=selected_effort,

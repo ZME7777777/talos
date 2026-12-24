@@ -72,6 +72,10 @@ class ProviderModel(Base):
     protocol: Mapped[str | None] = mapped_column(String(30))
     default_reasoning_effort: Mapped[str | None] = mapped_column(String(30))
     supported_reasoning_efforts: Mapped[list[str]] = mapped_column(JSON, default=list)
+    codex_context_window: Mapped[int | None] = mapped_column(Integer)
+    codex_retired: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

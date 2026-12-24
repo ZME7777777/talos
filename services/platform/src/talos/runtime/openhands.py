@@ -158,20 +158,13 @@ _EMPTY_RESPONSE_CORRECTIVE_NUDGE = (
 
 
 def _codex_model_canonical_name(model: str) -> str:
-    """Return a prompt-recognized canonical identity for a catalog Codex model.
-
-    ``model`` remains the exact model selected and frozen for the Conversation.
-    This field is only the OpenHands SDK's capability/prompt lookup identity.
-    The fixed SDK recognizes the GPT-5 Codex prompt variant through
-    ``gpt-5.5-codex`` but does not yet list the newer subscription catalog
-    names (for example ``gpt-5.6-sol``).  Keep unknown models on the existing
-    conservative alias so an unverified catalog entry cannot acquire a prompt
-    or capability profile by name alone.
-    """
+    """Use the SDK's GPT-6 family lookup and retain legacy GPT-5 prompt aliases."""
 
     normalized = model.strip().lower()
     if normalized.startswith("openai/"):
         normalized = normalized.removeprefix("openai/")
+    if normalized == "gpt-6" or normalized.startswith(("gpt-6-", "gpt-6.")):
+        return f"openai/{normalized}"
     if declared_context_window(normalized) is not None:
         return "openai/gpt-5.5-codex"
     return "openai/codex-auto-review"
@@ -1591,10 +1584,11 @@ class OpenHandsRuntime:
         }
         if timeout_policy is not None:
             llm["stream_idle_timeout"] = timeout_policy.stream_idle_timeout_seconds
-        # This is pinned Runtime catalog metadata, not a platform estimate.
-        # Supplying it before the first request makes OpenHands initialize the
-        # zero-token metric with the same bound shown by the product UI.
+        # Keep pinned limits authoritative. New Codex IDs use the account's
+        # default window, never the optional extended max_context_window.
         window = declared_context_window(model)
+        if window is None and provider.auth_type == "CODEX_OAUTH":
+            window = provider.codex_context_window
         if window is not None:
             llm["max_input_tokens"] = window
         if provider.auth_type == "CODEX_OAUTH" or provider.api_protocol == "RESPONSES":
@@ -1608,9 +1602,7 @@ class OpenHandsRuntime:
                         # Keep the actual ``model`` above untouched: it is the
                         # user-selected, frozen model sent to Codex.  The
                         # canonical identity only selects OpenHands' prompt and
-                        # feature metadata.  A recognized Codex GPT-5 identity
-                        # enables its concise streaming guidance without changing
-                        # the subscription transport contract below.
+                        # feature metadata for this model family.
                         "model_canonical_name": _codex_model_canonical_name(model),
                         "extra_headers": provider.extra_headers,
                         "temperature": None,

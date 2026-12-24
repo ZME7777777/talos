@@ -2,32 +2,24 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import httpx
 
+from talos.bootstrap.settings import DEFAULT_CODEX_CLIENT_VERSION
 from talos.shared.errors import DomainError
 
 CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 ISSUER = "https://auth.openai.com"
 CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex"
-CODEX_CLIENT_VERSION = "0.144.1"
 DEVICE_VERIFICATION_URL = f"{ISSUER}/codex/device"
 DEVICE_REDIRECT_URI = f"{ISSUER}/deviceauth/callback"
-# This mirrors the latest OpenHands Codex ACP registry. The Codex account
-# catalog can expose product aliases that the governed Runtime does not accept;
-# only surface IDs that the Runtime can execute through its formal path.
-_OPENHANDS_CODEX_MODELS = frozenset(
-    {
-        "gpt-5.5",
-        "gpt-6-astra",
-        "gpt-5.6-luna",
-        "gpt-5.6-sol",
-        "gpt-5.6-terra",
-    }
-)
+# Older catalogs may omit visibility even on internal routing/review entries.
+_INTERNAL_MODELS = {"codex-auto-review", "gpt-reserve"}
+_MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,239}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,10 +44,28 @@ class CodexModelProfile:
     model_name: str
     default_reasoning_effort: str | None
     supported_reasoning_efforts: tuple[str, ...]
+    context_window: int | None = None
+
+
+def _visible_model_name(model: dict[str, Any]) -> str | None:
+    # supported_in_api describes API-key access, not ChatGPT subscription access.
+    if model.get("visibility", "list") != "list" or model.get("hidden") is True:
+        return None
+    name = _string(model, "slug") or _string(model, "id") or _string(model, "name")
+    if not _MODEL_ID.fullmatch(name) or name in _INTERNAL_MODELS:
+        return None
+    # Legacy payloads without visibility have no way to distinguish an arbitrary
+    # internal alias from a picker entry. Keep their public GPT family only.
+    if "visibility" not in model and not name.startswith("gpt-"):
+        return None
+    return name
 
 
 async def discover_codex_model_profiles(
-    client: httpx.AsyncClient, access_token: str, account_id: str | None
+    client: httpx.AsyncClient,
+    access_token: str,
+    account_id: str | None,
+    client_version: str = DEFAULT_CODEX_CLIENT_VERSION,
 ) -> list[CodexModelProfile]:
     """Return models and reasoning capabilities for the authenticated account."""
 
@@ -63,14 +73,14 @@ async def discover_codex_model_profiles(
         "Accept": "application/json",
         "Authorization": f"Bearer {access_token}",
         "Originator": "codex_cli_rs",
-        "User-Agent": f"codex_cli_rs/{CODEX_CLIENT_VERSION} (Talos)",
+        "User-Agent": f"codex_cli_rs/{client_version} (Talos)",
     }
     if account_id:
         headers["ChatGPT-Account-ID"] = account_id
     try:
         response = await client.get(
             f"{CODEX_BASE_URL}/models",
-            params={"client_version": CODEX_CLIENT_VERSION},
+            params={"client_version": client_version},
             headers=headers,
             timeout=20,
         )
@@ -83,18 +93,17 @@ async def discover_codex_model_profiles(
         if not isinstance(raw_models, list):
             raise ValueError("response does not contain a models array")
         profiles: dict[str, CodexModelProfile] = {}
+        priorities: dict[str, int] = {}
         for raw_model in cast(list[object], raw_models):
             if not isinstance(raw_model, dict):
                 continue
             model = cast(dict[str, Any], raw_model)
-            model_name = ""
-            for key in ("slug", "id", "name"):
-                value = _string(model, key)
-                if value:
-                    model_name = value
-                    break
-            if model_name not in _OPENHANDS_CODEX_MODELS:
+            model_name = _visible_model_name(model)
+            if not model_name or model_name in profiles:
                 continue
+            priority = model.get("priority")
+            priorities[model_name] = priority if type(priority) is int else 2**31
+            window = model.get("context_window")
             efforts: list[str] = []
             raw_levels: object = model.get("supported_reasoning_levels")
             if isinstance(raw_levels, list):
@@ -105,17 +114,24 @@ async def discover_codex_model_profiles(
                         effort = raw_level.strip()
                     else:
                         effort = ""
-                    if effort and effort not in efforts:
+                    if effort and len(effort) <= 30 and effort not in efforts:
                         efforts.append(effort)
             default_effort = _string(model, "default_reasoning_level") or None
+            if default_effort and (
+                len(default_effort) > 30 or efforts and default_effort not in efforts
+            ):
+                default_effort = None
             profiles[model_name] = CodexModelProfile(
                 model_name=model_name,
                 default_reasoning_effort=default_effort,
                 supported_reasoning_efforts=tuple(efforts),
+                context_window=window if type(window) is int and 0 < window < 2**31 else None,
             )
     except (httpx.HTTPError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise _oauth_error("Unable to list models for the connected Codex account") from exc
-    return [profiles[name] for name in sorted(profiles)]
+    if not profiles:
+        raise _oauth_error("Codex returned no visible models; the saved catalog was preserved")
+    return sorted(profiles.values(), key=lambda profile: priorities[profile.model_name])
 
 
 async def discover_codex_models(

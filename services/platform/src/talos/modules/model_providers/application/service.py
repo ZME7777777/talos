@@ -189,7 +189,7 @@ def provider_model_protocol(db: Session, provider_id: str, model_name: str) -> M
 def provider_dict(db: Session, item: ModelProvider) -> dict[str, Any]:
     models = db.scalars(
         select(ProviderModel)
-        .where(ProviderModel.provider_id == item.id)
+        .where(ProviderModel.provider_id == item.id, ProviderModel.codex_retired.is_(False))
         .order_by(ProviderModel.model_name)
     ).all()
     return {
@@ -232,9 +232,7 @@ def provider_dict(db: Session, item: ModelProvider) -> dict[str, Any]:
                 "effective_protocol": model_protocol(x),
                 "default_reasoning_effort": x.default_reasoning_effort,
                 "supported_reasoning_efforts": list(x.supported_reasoning_efforts or []),
-                # The pinned Runtime catalog owns these exact model limits;
-                # unknown custom names stay ``null`` rather than guessed.
-                "context_window": declared_context_window(x.model_name),
+                "context_window": declared_context_window(x.model_name) or x.codex_context_window,
             }
             for x in models
         ],
@@ -327,6 +325,32 @@ def require_codex_oauth_provider(db: Session, provider_id: str) -> None:
         raise conflict("device authorization requires a Codex OAuth provider")
 
 
+def _referenced_model_names(db: Session, provider_id: str, *, flow_only: bool) -> set[str]:
+    primary = select(AgentConversationBinding.model_name).where(
+        AgentConversationBinding.model_provider_id == provider_id,
+        AgentConversationBinding.model_name.is_not(None),
+    )
+    fallbacks = select(AgentConversationBinding.fallback_models_json)
+    if flow_only:
+        primary = primary.where(AgentConversationBinding.host_kind == "FLOW_NODE")
+        fallbacks = fallbacks.where(AgentConversationBinding.host_kind == "FLOW_NODE")
+    referenced_names = {name for name in db.scalars(primary) if name is not None}
+    for fallback_models in db.scalars(fallbacks):
+        if not isinstance(cast(object, fallback_models), list):
+            continue
+        for fallback in fallback_models:
+            if not isinstance(cast(object, fallback), dict):
+                continue
+            if fallback.get("model_provider_id") != provider_id:
+                continue
+            model_name = fallback.get("model_name")
+            if isinstance(model_name, str) and model_name:
+                referenced_names.add(model_name)
+    for run in db.scalars(select(FlowRun).where(FlowRun.run_mode == "AUTOMATIC")):
+        referenced_names.update(_automatic_run_provider_models(run, provider_id))
+    return referenced_names
+
+
 def _validate_frozen_flow_model_references(
     db: Session, provider_id: str, removed_names: set[str]
 ) -> None:
@@ -338,35 +362,7 @@ def _validate_frozen_flow_model_references(
     Agent Workspace sessions are reconfigured instead of blocking.
     """
 
-    referenced_names: set[str] = {
-        name
-        for name in db.scalars(
-            select(AgentConversationBinding.model_name).where(
-                AgentConversationBinding.model_provider_id == provider_id,
-                AgentConversationBinding.host_kind == "FLOW_NODE",
-                AgentConversationBinding.model_name.is_not(None),
-            )
-        )
-        if name is not None
-    }
-    for fallback_models in db.scalars(
-        select(AgentConversationBinding.fallback_models_json).where(
-            AgentConversationBinding.host_kind == "FLOW_NODE"
-        )
-    ):
-        if not isinstance(fallback_models, list):
-            continue
-        for fallback_value in fallback_models:
-            if not isinstance(fallback_value, dict):
-                continue
-            fallback = cast(dict[str, object], fallback_value)
-            if fallback.get("model_provider_id") != provider_id:
-                continue
-            model_name = fallback.get("model_name")
-            if isinstance(model_name, str) and model_name:
-                referenced_names.add(model_name)
-    for run in db.scalars(select(FlowRun).where(FlowRun.run_mode == "AUTOMATIC")):
-        referenced_names.update(_automatic_run_provider_models(run, provider_id))
+    referenced_names = _referenced_model_names(db, provider_id, flow_only=True)
     unavailable = sorted(referenced_names & removed_names)
     if unavailable:
         raise DomainError(
@@ -390,7 +386,6 @@ def _removed_enabled_model_names(
                 ProviderModel.enabled.is_(True),
             )
         )
-        if name is not None
     }
     return previous_enabled - enabled_names
 
@@ -635,13 +630,24 @@ def save_provider(
             select(ProviderModel).where(ProviderModel.provider_id == item.id)
         ).all()
     }
-    db.execute(delete(ProviderModel).where(ProviderModel.provider_id == item.id))
+    remove = delete(ProviderModel).where(ProviderModel.provider_id == item.id)
+    if item.auth_type == "CODEX_OAUTH" and previous_auth_type == item.auth_type:
+        # Retired models belong to historical bindings, outside the editable catalog.
+        remove = remove.where(ProviderModel.codex_retired.is_(False))
+        retired = {m.model_name for m in previous_models.values() if m.codex_retired}
+        if any(m.model_name in retired for m in payload.models):
+            raise conflict("refresh the Codex catalog before selecting a retired model")
+    db.execute(remove)
     for model in payload.models:
-        previous = previous_models.get(model.model_name)
+        previous = (
+            previous_models.get(model.model_name) if previous_auth_type == item.auth_type else None
+        )
         db.add(
             ProviderModel(
                 provider_id=item.id,
-                **model.model_dump(),
+                **model.model_dump(exclude={"protocol"}),
+                protocol="RESPONSES" if item.auth_type == "CODEX_OAUTH" else model.protocol,
+                codex_context_window=previous.codex_context_window if previous else None,
                 default_reasoning_effort=(
                     previous.default_reasoning_effort if previous is not None else None
                 ),
@@ -936,73 +942,53 @@ def sync_codex_models(
     if item.auth_type != "CODEX_OAUTH":
         raise conflict("model synchronization requires a Codex OAuth provider")
 
-    profile_by_name = {profile.model_name: profile for profile in profiles}
-    discovered = list(profile_by_name)
+    if not profiles:
+        raise conflict("cannot synchronize an empty Codex catalog")
     existing = {
         model.model_name: model
         for model in db.scalars(
             select(ProviderModel).where(ProviderModel.provider_id == provider_id)
-        ).all()
-    }
-    referenced: set[str] = {
-        name
-        for name in db.scalars(
-            select(AgentConversationBinding.model_name).where(
-                AgentConversationBinding.model_provider_id == provider_id,
-                AgentConversationBinding.model_name.is_not(None),
-            )
         )
-        if name is not None
     }
-    retained = [name for name in existing if name in referenced and name not in discovered]
-    synchronized_names = [*discovered, *retained]
-
-    models: list[ProviderModelWrite] = []
-    for name in synchronized_names:
-        previous = existing.get(name)
-        models.append(
-            ProviderModelWrite(
-                model_name=name,
-                enabled=previous.enabled if previous is not None else True,
-                is_default=previous.is_default if previous is not None else False,
-            )
-        )
-
-    defaults = [model for model in models if model.enabled and model.is_default]
-    if len(defaults) > 1:
-        for model in defaults[1:]:
-            model.is_default = False
-    elif not defaults and models:
-        first_enabled = next((model for model in models if model.enabled), None)
-        if first_enabled is None:
-            models[0].enabled = True
-            first_enabled = models[0]
-        first_enabled.is_default = True
-
-    db.execute(delete(ProviderModel).where(ProviderModel.provider_id == provider_id))
-    for model in models:
-        profile = profile_by_name.get(model.model_name)
-        previous = existing.get(model.model_name)
-        db.add(
-            ProviderModel(
+    # New models follow account priority. A user's enabled default wins while visible.
+    visible = {profile.model_name for profile in profiles}
+    missing = existing.keys() - visible
+    referenced: set[str] = (
+        _referenced_model_names(db, provider_id, flow_only=False) if missing else set()
+    )
+    for name in missing:
+        previous = existing[name]
+        if name in referenced:
+            previous.codex_retired = True
+            previous.is_default = False
+            previous.enabled = False
+        else:
+            db.delete(previous)
+    # Release a retired default before assigning another (partial unique index).
+    db.flush()
+    models: list[ProviderModel] = []
+    for profile in profiles:
+        model = existing.get(profile.model_name)
+        if model is None:
+            model = ProviderModel(
                 provider_id=provider_id,
-                **model.model_dump(),
-                default_reasoning_effort=(
-                    profile.default_reasoning_effort
-                    if profile is not None
-                    else previous.default_reasoning_effort
-                    if previous is not None
-                    else None
-                ),
-                supported_reasoning_efforts=(
-                    list(profile.supported_reasoning_efforts)
-                    if profile is not None
-                    else list(previous.supported_reasoning_efforts or [])
-                    if previous is not None
-                    else []
-                ),
+                model_name=profile.model_name,
+                enabled=True,
+                is_default=False,
             )
-        )
+            db.add(model)
+        model.codex_retired = False
+        model.protocol = "RESPONSES"
+        model.codex_context_window = profile.context_window
+        model.default_reasoning_effort = profile.default_reasoning_effort
+        model.supported_reasoning_efforts = list(profile.supported_reasoning_efforts)
+        models.append(model)
+
+    if not any(model.enabled and model.is_default for model in models):
+        default = next((model for model in models if model.enabled), models[0])
+        default.enabled = True
+        default.is_default = True
+
     item.connection_state = "CONNECTED"
     item.row_version += 1
     finish(db)

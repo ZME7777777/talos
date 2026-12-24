@@ -186,6 +186,7 @@ class RuntimeProvider:
     supports_vision: bool = True
     # Resolved only from an immutable session policy; never ambient provider state.
     fallback_providers: tuple[RuntimeProvider, ...] = ()
+    codex_context_window: int | None = None
 
     def __post_init__(self) -> None:
         # Frozen pre-multiprotocol bindings carry ``auth_type=ANTHROPIC_API_KEY``;

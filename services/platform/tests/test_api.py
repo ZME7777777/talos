@@ -2912,6 +2912,7 @@ def test_api_key_runtime_provider_preserves_reasoning_effort(client, db_session_
     )
     assert provider.status_code == 201, provider.text
 
+    from talos.modules.model_providers.application import service
     from talos.runtime.request import runtime_provider
     from talos.shared.models import ProviderModel
     from talos.shared.settings import settings_context
@@ -2932,7 +2933,7 @@ def test_api_key_runtime_provider_preserves_reasoning_effort(client, db_session_
         )
         assert model is not None
         model.supported_reasoning_efforts = ["medium", "high"]
-        db.commit()
+        service.mark_provider_connection_state(db, provider.json()["id"], "CONNECTED")
         selected = runtime_provider(db, node, "gpt-reasoning", "high")
 
     assert selected.reasoning_effort == "high"
@@ -3010,7 +3011,7 @@ def test_model_provider_bulk_delete_unbinds_referenced_sessions(client, db_sessi
 
 
 def test_api_key_provider_responses_protocol_reaches_runtime_and_title_snapshot(
-    client, db_session_factory
+    client, db_session_factory, settings
 ):
     provider = client.post(
         "/api/v1/model-providers",
@@ -3025,11 +3026,12 @@ def test_api_key_provider_responses_protocol_reaches_runtime_and_title_snapshot(
     assert provider.status_code == 201, provider.text
     assert provider.json()["api_protocol"] == "RESPONSES"
 
-    from talos.modules.model_providers.application.service import title_provider_snapshot
+    from talos.modules.model_providers.application import service
     from talos.runtime.request import runtime_provider
 
-    with db_session_factory() as db:
-        snapshot = title_provider_snapshot(db, provider.json()["id"], "gpt-responses")
+    with settings_context(settings), db_session_factory() as db:
+        service.mark_provider_connection_state(db, provider.json()["id"], "CONNECTED")
+        snapshot = service.title_provider_snapshot(db, provider.json()["id"], "gpt-responses")
         runtime = runtime_provider(
             db,
             {"asset": {"executor": {"model_provider_id": provider.json()["id"]}}},
@@ -3396,6 +3398,7 @@ async def test_codex_model_discovery_uses_account_headers_and_parses_slugs():
         captured["authorization"] = request.headers.get("Authorization")
         captured["account_id"] = request.headers.get("ChatGPT-Account-ID")
         captured["originator"] = request.headers.get("Originator")
+        captured["agent"] = request.headers.get("User-Agent")
         return httpx.Response(
             200,
             json={
@@ -3405,7 +3408,18 @@ async def test_codex_model_discovery_uses_account_headers_and_parses_slugs():
                     {"slug": "codex-auto-review"},
                     {"name": "gpt-5.5"},
                     {"slug": "gpt-5.6-sol"},
-                    {"slug": "future-codex-model"},
+                    {"slug": "future-codex-model", "visibility": "list"},
+                    {"slug": "gpt-6.3-astra", "visibility": "list", "priority": 1},
+                    {"slug": "gpt-6.1-sol", "visibility": "list", "supported_in_api": False},
+                    {"slug": "gpt-6.2-sol", "visibility": "hide"},
+                    {"slug": "gpt-reserve"},
+                    {"slug": "gpt-hidden", "hidden": True},
+                    {"slug": "gpt-unknown", "visibility": "none"},
+                    {"slug": "gpt-" + "z" * 240},
+                    {"slug": "gpt-6/invalid"},
+                    {"slug": "gpt-6.3-astra"},
+                    {},
+                    None,
                     {"display_name": "ignored-without-id"},
                 ]
             },
@@ -3414,10 +3428,18 @@ async def test_codex_model_discovery_uses_account_headers_and_parses_slugs():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as upstream:
         models = await discover_codex_models(upstream, "access-token", "account-123")
 
-    assert models == ["gpt-5.4", "gpt-5.5", "gpt-5.6-sol"]
+    assert models == [
+        "gpt-6.3-astra",
+        "gpt-5.6-sol",
+        "gpt-5.4",
+        "gpt-5.5",
+        "future-codex-model",
+        "gpt-6.1-sol",
+    ]
     assert captured["url"] == (
-        "https://chatgpt.com/backend-api/codex/models?client_version=0.144.1"
+        "https://chatgpt.com/backend-api/codex/models?client_version=0.177.1"
     )
+    assert captured["agent"] == "codex_cli_rs/0.177.1 (Talos)"
     assert captured["authorization"] == "Bearer access-token"
     assert captured["account_id"] == "account-123"
     assert captured["originator"] == "codex_cli_rs"

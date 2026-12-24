@@ -2585,10 +2585,12 @@ def test_openhands_configures_codex_oauth_for_responses(openhands_settings, monk
         ("gpt-5.4", "openai/gpt-5.5-codex"),
         ("openai/gpt-5.4-mini", "openai/gpt-5.5-codex"),
         ("gpt-5.6-terra", "openai/gpt-5.5-codex"),
+        ("gpt-6-sol", "openai/gpt-6-sol"),
+        ("openai/gpt-6.3-astra", "openai/gpt-6.3-astra"),
         ("unverified-model", "openai/codex-auto-review"),
     ],
 )
-def test_codex_canonical_name_only_recognizes_fixed_catalog_models(model, canonical):
+def test_codex_canonical_name_uses_sdk_family_and_legacy_aliases(model, canonical):
     assert openhands_module._codex_model_canonical_name(model) == canonical
 
 
@@ -5495,6 +5497,8 @@ def test_openhands_rejects_stale_codex_llm_after_api_key_switch(
         )
 
     monkeypatch.setattr(runtime, "_request", fake_request)
+    # Alembic fileConfig in preceding database tests disables existing loggers.
+    monkeypatch.setattr(openhands_module.logger, "disabled", False)
     caplog.set_level(logging.WARNING, logger=openhands_module.__name__)
 
     with pytest.raises(DomainError) as raised:
