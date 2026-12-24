@@ -161,6 +161,16 @@ RUN /runtime/.venv/bin/python /runtime/image_security_check.py \
  && test "$(MEEGLE_NO_UPDATE_CHECK=1 MEEGLE_TELEMETRY=disabled meegle --version)" = "1.0.28"
 RUN /runtime/.venv/bin/python -c \
     "from openhands.tools.browser_use import BrowserToolSet; from openhands.tools.browser_use.impl import BrowserToolExecutor; assert BrowserToolSet.name == 'browser_tool_set'; assert BrowserToolExecutor.check_chromium_available() == '/usr/bin/chromium'"
+# OpenSSH resolves the sandbox UID through NSS before opening a connection.
+# HOME is a separate volume managed by the provider. Do not populate it here.
+RUN groupadd --gid 10001 flowweave \
+ && useradd --uid 10001 --gid 10001 --home-dir /home/flowweave \
+      --no-create-home --no-log-init --shell /bin/bash flowweave
+USER 10001:10001
+RUN test "$(id -un)" = flowweave && test "$(id -gn)" = flowweave \
+ && test "$(getent passwd 10001 | cut -d: -f6)" = /home/flowweave \
+ && ssh -G -F /dev/null -T git@localhost >/dev/null
+USER root
 EXPOSE 8000
 ENTRYPOINT []
 CMD ["agent-server", "--host", "0.0.0.0", "--port", "8000"]
