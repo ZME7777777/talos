@@ -3130,6 +3130,28 @@ for (const initiallyOpen of [true, false]) {
   });
 }
 
+test('event center waits for the session binding before reading workspace details', async ({ page }) => {
+  await openWorkspace(page);
+  const workspaceId = 'event-workspace';
+  const bindingId = 'scheduled-conversation';
+  const reads: Array<string | null> = [];
+  await page.route('**/event-center/center-a/sessions/*', route => json(route, {
+    space_id: 'center-a', binding_id: bindingId, workspace_id: workspaceId,
+    work_directory_id: 'existing-directory', role: 'handler',
+  }));
+  await page.route('**/agent-workspaces/event-workspace', route => json(route, {
+    id: workspaceId, display_name: '事件中心', desired_state: 'RUNNING', updated_at: now,
+  }));
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/event-workspace/workspace')) reads.push(url.searchParams.get('binding_id'));
+  });
+  await page.goto(`/event-center/center-a/conversations/${bindingId}`);
+  await expect(page.locator('.agent-workspace-summary')).toBeVisible();
+  expect(reads).toContain(bindingId);
+  expect(reads.every(id => id === bindingId)).toBe(true);
+});
+
 test('the floating workspace card remains absent until workspace details load', async ({ page }) => {
   let releaseWorkspaceDetails: (() => void) | undefined;
   const workspaceDetailsReady = new Promise<void>(resolve => { releaseWorkspaceDetails = resolve; });

@@ -5206,7 +5206,7 @@ export function AgentSessionWorkbench({
 }
 
 function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSource, onHostStateChanged, autoOpenDraft = false, locatePlanId, scopeWorkDirectoryId, embedded = false }: Omit<AgentSessionWorkbenchProps, 'gateway' | 'host'>) {
-  const { api, features, candidateOutputUrl, fileUrl } = useAgentSessionGateway();
+  const { id: gatewayId, api, features, candidateOutputUrl, fileUrl } = useAgentSessionGateway();
   const pageActive = useRetainedPageActive();
   const pageActiveRef = useRef(pageActive);
   pageActiveRef.current = pageActive;
@@ -12034,7 +12034,9 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       </div>}
       {conversationDropActive && <div className="agent-workbench-drop-overlay" role="status" aria-live="polite"><div><Plus size={22}/><b>松开以添加到当前会话</b><span>支持附件、工作区文件和会话引用</span></div></div>}
     </section>}
-    {(visibleAgentWorkspaceView === 'home' || (visibleAgentWorkspaceView === 'schedules' && Boolean(routeBindingId || activityPreviewBindingId))) && <WorkspaceDrawer
+    {/* Event-center workspaces only allow reads scoped to a resolved conversation. */}
+    {(gatewayId !== 'event-center' || selected) &&
+      (visibleAgentWorkspaceView === 'home' || (visibleAgentWorkspaceView === 'schedules' && Boolean(routeBindingId || activityPreviewBindingId))) && <WorkspaceDrawer
       open={drawerOpen}
       onOpen={() => setDrawerOpen(true)}
       onFullScreenConversationActiveChange={setFullScreenConversationActive}
