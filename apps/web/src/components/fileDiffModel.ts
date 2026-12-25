@@ -219,7 +219,6 @@ export function gitDiffLines(value: string): GitDiffLine[] {
       continue;
     }
     if (!inHunk || sourceLine === '\\ No newline at end of file' || sourceLine.startsWith('\\')) continue;
-    if (sourceLine.startsWith('---') || sourceLine.startsWith('+++')) continue;
     if (sourceLine.startsWith('+')) {
       lines.push({ kind: 'addition', newLine, text: sourceLine.slice(1), hunk: hunkNumber });
       newLine += 1;
@@ -233,4 +232,12 @@ export function gitDiffLines(value: string): GitDiffLine[] {
     }
   }
   return lines;
+}
+
+
+/** Only a resumed commit page carries a synthetic header. Working pages are raw slices. */
+export function gitDiffPageLines(pages: readonly { diff: string; continued_hunk?: boolean }[]): GitDiffLine[] {
+  return gitDiffLines(pages.map((page, index) => index > 0 && page.continued_hunk
+    ? page.diff.replace(/^@@ -\d+,\d+ \+\d+,\d+ @@\n/, '')
+    : page.diff).join(''));
 }

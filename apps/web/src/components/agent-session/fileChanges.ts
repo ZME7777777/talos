@@ -1,3 +1,4 @@
+import { diffLines } from 'diff';
 import type { OpenHandsConversationEvent } from '../../types';
 
 export type FileChangeLineKind = 'context' | 'addition' | 'deletion';
@@ -17,7 +18,9 @@ export interface WorkspaceFileChange {
   additions: number;
   deletions: number;
   lines: FileChangeLine[];
-  /** A terminal command confirmed the target path but did not expose file content. */
+  /** Only complete editor observations can serve as endpoints of a net diff. */
+  snapshot?: { first: string; last: string };
+  tooComplex?: boolean;
   contentUnavailable?: boolean;
 }
 
@@ -142,52 +145,24 @@ function terminalWritePaths(command: string): string[] {
   return operands.length === 2 ? [(operands as string[])[1]] : [];
 }
 
-function splitLines(value: string): string[] {
-  return value === '' ? [] : value.replace(/\r\n/g, '\n').split('\n');
-}
-
-function simpleDiff(before: string[], after: string[]): FileChangeLine[] {
-  let prefix = 0;
-  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix += 1;
-  let suffix = 0;
-  while (suffix < before.length - prefix && suffix < after.length - prefix
-    && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix += 1;
-  const lines: FileChangeLine[] = before.slice(0, prefix).map((text, index) => ({ kind: 'context', text, oldLine: index + 1, newLine: index + 1 }));
-  before.slice(prefix, before.length - suffix).forEach((text, index) => lines.push({ kind: 'deletion', text, oldLine: prefix + index + 1 }));
-  after.slice(prefix, after.length - suffix).forEach((text, index) => lines.push({ kind: 'addition', text, newLine: prefix + index + 1 }));
-  before.slice(before.length - suffix).forEach((text, index) => lines.push({ kind: 'context', text, oldLine: before.length - suffix + index + 1, newLine: after.length - suffix + index + 1 }));
-  return lines;
-}
-
 export function fileChangeLines(beforeText: string, afterText: string): FileChangeLine[] {
-  const before = splitLines(beforeText);
-  const after = splitLines(afterText);
-  // A bounded LCS keeps normal edits accurate without turning a large generated
-  // file into an expensive browser operation. Large files retain a truthful
-  // prefix/suffix diff instead of blocking the workspace.
-  if (before.length * after.length > 160_000) return simpleDiff(before, after);
-  const width = after.length + 1;
-  const table = new Uint16Array((before.length + 1) * width);
-  for (let left = before.length - 1; left >= 0; left -= 1) {
-    for (let right = after.length - 1; right >= 0; right -= 1) {
-      table[left * width + right] = before[left] === after[right]
-        ? table[(left + 1) * width + right + 1] + 1
-        : Math.max(table[(left + 1) * width + right], table[left * width + right + 1]);
-    }
-  }
+  // Myers bounds work by edit distance, so distant small edits stay precise.
+  const chunks = diffLines(beforeText, afterText, {
+    stripTrailingCr: true,
+    // A pure creation/deletion only traverses a single side.
+    maxEditLength: beforeText && afterText ? 2_000 : Infinity,
+  });
+  if (!chunks) return [];
   const lines: FileChangeLine[] = [];
-  let left = 0;
-  let right = 0;
-  while (left < before.length || right < after.length) {
-    if (left < before.length && right < after.length && before[left] === after[right]) {
-      lines.push({ kind: 'context', text: before[left], oldLine: left + 1, newLine: right + 1 });
-      left += 1; right += 1;
-    } else if (right < after.length && (left === before.length || table[left * width + right + 1] >= table[(left + 1) * width + right])) {
-      lines.push({ kind: 'addition', text: after[right], newLine: right + 1 });
-      right += 1;
-    } else {
-      lines.push({ kind: 'deletion', text: before[left], oldLine: left + 1 });
-      left += 1;
+  let oldLine = 1;
+  let newLine = 1;
+  for (const chunk of chunks) {
+    const texts = chunk.value.split('\n');
+    if (texts.at(-1) === '') texts.pop();
+    for (const text of texts) {
+      if (chunk.added) lines.push({ kind: 'addition', text, newLine: newLine++ });
+      else if (chunk.removed) lines.push({ kind: 'deletion', text, oldLine: oldLine++ });
+      else lines.push({ kind: 'context', text, oldLine: oldLine++, newLine: newLine++ });
     }
   }
   return lines;
@@ -224,10 +199,11 @@ function numberPatchLines(lines: FileChangeLine[]): FileChangeLine[] {
   });
 }
 
-function changeFromSnapshot(change: PendingFileEdit): WorkspaceFileChange {
+export function changeFromSnapshot(change: PendingFileEdit): WorkspaceFileChange {
   const lines = fileChangeLines(change.before, change.after);
   return {
     ...change,
+    ...(lines.length === 0 && change.before !== change.after ? { tooComplex: true, contentUnavailable: true } : {}),
     additions: lines.filter(line => line.kind === 'addition').length,
     deletions: lines.filter(line => line.kind === 'deletion').length,
     lines,
@@ -240,12 +216,29 @@ function appendChange(changes: Map<string, WorkspaceFileChange>, change: Workspa
     changes.set(change.path, change);
     return;
   }
-  if (change.contentUnavailable) return;
-  if (existing.contentUnavailable) {
+  if (existing.snapshot && change.snapshot) {
+    // Wait until all observations have been seen to diff the two endpoints.
+    changes.set(change.path, {
+      ...change,
+      id: existing.id,
+      before: existing.before,
+      snapshot: { first: existing.snapshot.first, last: change.snapshot.last },
+      contentUnavailable: existing.contentUnavailable || change.contentUnavailable,
+    });
+    return;
+  }
+  if (change.contentUnavailable && !change.snapshot) return;
+  if (existing.contentUnavailable && !existing.snapshot) {
     changes.set(change.path, { ...change, id: existing.id });
     return;
   }
-  const lines = [...existing.lines, ...change.lines];
+  // Partial tool edits have no full-file coordinates. Never join their text to
+  // an editor snapshot or interpret two disconnected edits as a replacement.
+  if (existing.snapshot || change.snapshot) {
+    changes.set(change.path, { ...terminalChange(existing.id, change.path), id: existing.id });
+    return;
+  }
+  const lines: FileChangeLine[] = [...existing.lines, { kind: 'context', text: '⋯' }, ...change.lines];
   changes.set(change.path, {
     ...change,
     id: existing.id,
@@ -322,13 +315,15 @@ export function workspaceFileChanges(events: OpenHandsConversationEvent[]): Work
     const details = event.payload.details ?? {};
     const path = detailString(details.path);
     const after = detailString(details.new_content);
-    if (path && after !== undefined) {
-      appendChange(changesByPath, changeFromSnapshot({
-        id: event.id,
-        path,
-        before: detailString(details.old_content) ?? '',
-        after,
-      }));
+    const before = details.command === 'create' ? '' : detailString(details.old_content);
+    if (path && before !== undefined && after !== undefined) {
+      const truncated = details.snapshot_truncated === true || (details.snapshot_truncated === undefined
+        && (before.length >= 20_000 || after.length >= 20_000));
+      appendChange(changesByPath, {
+        id: event.id, path, before, after, lines: [], additions: 0, deletions: 0,
+        snapshot: { first: event.id, last: event.id },
+        contentUnavailable: truncated,
+      });
       continue;
     }
     const actionId = detailString(event.payload.action_id);
@@ -340,7 +335,9 @@ export function workspaceFileChanges(events: OpenHandsConversationEvent[]): Work
       .find((change): change is PendingFileEdit => Boolean(change));
     if (actionChange) appendChange(changesByPath, changeFromSnapshot(actionChange));
   }
-  return [...changesByPath.values()].filter(change => (
+  return [...changesByPath.values()].map(change => change.snapshot && !change.contentUnavailable
+    ? changeFromSnapshot(change)
+    : change).filter(change => (
     change.contentUnavailable || change.additions > 0 || change.deletions > 0
   ));
 }

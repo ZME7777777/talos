@@ -121,7 +121,8 @@ def test_history_rejects_invalid_content_limits(limit):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("node", [False, True])
-async def test_message_index_rechecks_the_route_binding_before_returning(monkeypatch, node):
+@pytest.mark.parametrize("file_edit", [False, True])
+async def test_history_read_rechecks_binding_before_returning(monkeypatch, node, file_edit):
     handle = RuntimeHandle(job_id="job", conversation_id="conversation")
     calls = []
     prepared = SimpleNamespace(handle=handle, locator=SimpleNamespace(handle=handle))
@@ -144,6 +145,12 @@ async def test_message_index_rechecks_the_route_binding_before_returning(monkeyp
         calls.append("read")
         return {"history_cursor": anchor, "messages": [{"id": "message", "content": "预览"}]}
 
+    def read_edit(actual_handle, first, last):
+        assert actual_handle is handle
+        assert (first, last) == ("first", "last")
+        calls.append("read")
+        return {"path": "demo.txt", "before": "a", "after": "b"}
+
     def reject(_session, actual):
         assert actual is prepared
         calls.append("reauthorize")
@@ -155,6 +162,7 @@ async def test_message_index_rechecks_the_route_binding_before_returning(monkeyp
         return project_fn(None, value, read_fn(value))
 
     monkeypatch.setattr(history, "user_message_index", read)
+    monkeypatch.setattr(history, "file_edit_snapshots", read_edit)
     if node:
         monkeypatch.setattr(
             flow_node_conversations, "prepare_flow_run_conversation_events", prepare
@@ -163,14 +171,20 @@ async def test_message_index_rechecks_the_route_binding_before_returning(monkeyp
             flow_node_conversations, "assert_prepared_flow_run_conversation_events_current", reject
         )
         monkeypatch.setattr(node_router, "run_formal_events", run)
-        endpoint = node_router.node_session_message_index(
-            "run", "attempt", "binding", None, "older"
+        endpoint = (
+            node_router.node_session_file_edit("run", "attempt", "binding", None, "first", "last")
+            if file_edit
+            else node_router.node_session_message_index("run", "attempt", "binding", None, "older")
         )
     else:
         monkeypatch.setattr(conversations, "prepare_conversation_events", prepare)
         monkeypatch.setattr(conversations, "assert_prepared_conversation_events_current", reject)
         monkeypatch.setattr(router, "run_formal_events", run)
-        endpoint = router.agent_conversation_message_index("workspace", "binding", None, "older")
+        endpoint = (
+            router.agent_conversation_file_edit("workspace", "binding", None, "first", "last")
+            if file_edit
+            else router.agent_conversation_message_index("workspace", "binding", None, "older")
+        )
     with pytest.raises(DomainError) as caught:
         await endpoint
     assert caught.value.code == "AGENT_RUNTIME_REPLACEMENT_FENCED"

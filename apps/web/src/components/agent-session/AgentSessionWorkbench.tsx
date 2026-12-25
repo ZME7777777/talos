@@ -4,7 +4,7 @@ import { AgentSessionGatewayContext, AgentSessionHostContext, useAgentSessionGat
 import './session-configuration-layout.css';
 import { ViewportPopover } from '../ViewportPopover';
 import { HighlightedDiffCode, SharedSplitDiff, DiffChangeNavigation, VirtualUnifiedDiff } from '../FileDiff';
-import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffLines, gitDiffIsLineEndingOnly, type GitDiffLine, type SplitDiffRow, diffInlineRanges, splitDiffMarks } from '../fileDiffModel';
+import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffPageLines, gitDiffIsLineEndingOnly, type GitDiffLine, type SplitDiffRow, diffInlineRanges, splitDiffMarks } from '../fileDiffModel';
 import { attachTerminalInteraction } from '../terminalInteraction';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
@@ -54,7 +54,7 @@ import type { RewriteHandle, RewriteMessage, WorkspacePickerTarget } from './Rew
 import { WebsiteIcon } from '../WebsiteIcon';
 import { sandboxedWorkspaceHtmlDocument as sandboxedHtmlPreviewDocument } from '../workspace-file-preview';
 import { subagentAvatarSlots, type SubagentAvatarSlot } from '../../utils/subagentAvatar';
-import { workspaceFileChanges, workspaceRelativePath, type WorkspaceFileChange } from './fileChanges';
+import { changeFromSnapshot, workspaceFileChanges, workspaceRelativePath, type WorkspaceFileChange } from './fileChanges';
 import type { WorkspaceGitRepository, AgentChildActivity, AgentChildConversation, AgentAttachment, AgentConversation, AgentConversationActivity, AgentConversationScheduleOccurrence, AgentConversationAnnotation, AgentConversationContext, AgentConversationHydration, AgentConversationInputReadiness, AgentConversationPage, AgentConversationReference, AgentConversationSearch, AgentPendingConfirmationAction, AgentSessionCapability, AgentSessionWorkDirectory, AgentSessionWorkDirectoryList, AgentSessionWorkspaceDetails, AgentWorkspaceReference, CapabilityAsset, ModelProvider, OpenHandsConversationEvent, OpenHandsConversationEventBatch, RuntimeTaskControlSnapshot, RuntimeTaskUsageSnapshot, WorkspaceGitChangeKind, WorkspaceGitChangedFile, WorkspaceGitChanges, WorkspaceGitCommitDetails, WorkspaceGitFileDiff } from '../../types';
 import '../../pages/agent-workbench.css';
 import '../../pages/agent-workbench-layout.css';
@@ -2332,10 +2332,29 @@ function sourceLineForGitDiffLine(lines: GitDiffLine[], selectedIndex: number): 
   return 1;
 }
 
-function WorkspaceChangesReview({ changes, selectedId, onSelect, onOpenSource, workspaceRoot }: { changes: WorkspaceFileChange[]; selectedId?: string; onSelect: (id: string) => void; onOpenSource: (change: WorkspaceFileChange, line: number) => void; workspaceRoot?: string }) {
+function WorkspaceChangesReview({ workspaceId, bindingId, changes, selectedId, onSelect, onOpenSource, workspaceRoot }: { workspaceId: string; bindingId?: string; changes: WorkspaceFileChange[]; selectedId?: string; onSelect: (id: string) => void; onOpenSource: (change: WorkspaceFileChange, line: number) => void; workspaceRoot?: string }) {
   const [mode, setMode] = useState<'unified' | 'split'>('split');
   const diffRootRef = useRef<HTMLElement>(null);
-  const selected = changes.find(change => change.id === selectedId) ?? changes[0];
+  const host = useAgentSessionHost();
+  const { api } = useAgentSessionGateway();
+  const entry = changes.find(change => change.id === selectedId) ?? changes[0];
+  const snapshot = entry?.contentUnavailable && !entry.tooComplex ? entry.snapshot : undefined;
+  const fullEdit = useQuery({
+    queryKey: sessionQueryKey(host, 'file-edit', getAgentSessionCacheIdentity(), workspaceId, bindingId, snapshot?.first, snapshot?.last),
+    queryFn: snapshot && bindingId ? async ({ signal }) => {
+      // A tab can unmount and remount in the same turn. Drop cancelled
+      // requests before they reach the Runtime.
+      await Promise.resolve();
+      signal.throwIfAborted();
+      const edit = await api.fileEdit(workspaceId, bindingId, snapshot.first, snapshot.last, signal);
+      if (edit.path !== entry.path) throw new Error('文件路径不匹配');
+      return changeFromSnapshot({ ...edit, id: entry.id });
+    } : skipToken,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const selected = fullEdit.data ?? entry;
   const splitLines = useMemo(() => splitDiffRows(selected?.lines ?? []), [selected?.lines]);
   const marks = useMemo(() => splitDiffMarks(splitLines), [splitLines]);
   const inlineRanges = useMemo(() => diffInlineRanges(splitLines), [splitLines]);
@@ -2370,18 +2389,24 @@ function WorkspaceChangesReview({ changes, selectedId, onSelect, onOpenSource, w
     <ChangedFilesTree
       title="改动文件"
       empty="没有可审查的文件改动。"
-      items={changes.map(change => ({ path: workspaceRelativePath(change.path, workspaceRoot), value: change }))}
+      items={changes.map(change => ({ path: workspaceRelativePath(change.path, workspaceRoot), value: change === entry ? selected : change }))}
       selectedPath={workspaceRelativePath(selected.path, workspaceRoot)}
       onSelect={change => onSelect(change.id)}
       renderMeta={change => change.contentUnavailable ? <em>已确认</em> : <em><ins>{`+${change.additions}`}</ins><del>{`-${change.deletions}`}</del></em>}
     />
     <article ref={diffRootRef} className="agent-changes-diff">
-      <header><div><b title={workspaceRelativePath(selected.path, workspaceRoot)}>{workspaceRelativePath(selected.path, workspaceRoot)}</b>{selected.contentUnavailable ? <small>已确认文件操作；未捕获行级差异</small> : <small><ins>{`+${selected.additions}`}</ins><del>{`-${selected.deletions}`}</del></small>}</div><div className="agent-changes-diff-actions">{!selected.contentUnavailable && <DiffChangeNavigation rootRef={diffRootRef} resetKey={selected.id} changeIndexes={changeIndexes}/>}<button type="button" className="agent-open-source-file" onClick={() => onOpenSource(selected, sourceLineForDiffLine(selected.lines, selected.lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{!selected.contentUnavailable && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
-      {selected.contentUnavailable
-        ? <div className="agent-changes-empty"><b>未捕获行级差异</b><span>该文件由已成功的终端命令明确指定；为避免猜测，未根据工作区状态补全内容。</span></div>
+      <header><div><b title={workspaceRelativePath(selected.path, workspaceRoot)}>{workspaceRelativePath(selected.path, workspaceRoot)}</b>{selected.contentUnavailable ? <small>已确认文件操作</small> : <small><ins>{`+${selected.additions}`}</ins><del>{`-${selected.deletions}`}</del></small>}</div><div className="agent-changes-diff-actions">{!selected.contentUnavailable && <DiffChangeNavigation rootRef={diffRootRef} resetKey={selected.id} changeIndexes={changeIndexes}/>}<button type="button" className="agent-open-source-file" onClick={() => onOpenSource(selected, sourceLineForDiffLine(selected.lines, selected.lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{!selected.contentUnavailable && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
+      {fullEdit.isLoading ? <div className="agent-changes-empty" role="status">正在读取完整编辑快照…</div>
+        : selected.tooComplex ? <div className="agent-changes-empty">改动过多，请查看源文件。</div>
+        : fullEdit.isError ? <div className="agent-changes-empty" role="alert">
+          {fullEdit.error instanceof ApiError && fullEdit.error.status === 413 ? '文件快照过大，请查看源文件。'
+            : <><span>无法读取完整编辑快照。</span><button type="button" className="secondary" onClick={() => void fullEdit.refetch()}>重试</button></>}
+        </div>
+        : selected.contentUnavailable ? <div className="agent-changes-empty"><b>未捕获完整的行级差异</b><span>请查看源文件。</span></div>
+        : !selected.additions && !selected.deletions ? <div className="agent-changes-empty">文件内容已恢复，无净改动。</div>
         : mode === 'unified'
           ? <VirtualUnifiedDiff lines={selected.lines} path={selected.path} inlineRanges={inlineRanges} changeIndexes={changeIndexes} resetKey={selected.id} rootRef={diffRootRef} onWheelCapture={stopDiffOverscroll} onDoubleClick={line => onOpenSource(selected, sourceLineForDiffLine(selected.lines, line))}/>
-          : <SharedSplitDiff rootRef={diffRootRef} resetKey={selected.id} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
+          : <SharedSplitDiff rows={splitLines} rootRef={diffRootRef} resetKey={selected.id} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
       }
     </article>
   </section>;
@@ -3314,22 +3339,38 @@ function WorkspaceGitCommitSidebarDetail({ details, loading, error, selectedPath
   </section>;
 }
 
-function WorkspaceGitFileDiffReview({ details, diff, diffPages, onOpenSource, onLoadMore }: { details: WorkspaceGitCommitDetails; diff: WorkspaceGitFileDiff; diffPages?: WorkspaceGitFileDiff[]; onOpenSource: (path: string, line: number) => void; onLoadMore?: () => void }) {
+function WorkspaceGitFileDiffReview({ details, diff, onOpenSource, loadPage }: {
+  details: WorkspaceGitCommitDetails;
+  diff: WorkspaceGitFileDiff;
+  onOpenSource: (path: string, line: number) => void;
+  loadPage: (cursor: string) => Promise<WorkspaceGitFileDiff>;
+}) {
   const [mode, setMode] = useState<'unified' | 'split'>('split');
   const diffRootRef = useRef<HTMLElement>(null);
-  const lines = useMemo(() => {
-    let hunkOffset = 0;
-    return (diffPages ?? [diff]).flatMap((page, pageIndex) => {
-      const parsed = gitDiffLines(page.diff);
-      const continued = pageIndex > 0 && diffPages?.[pageIndex - 1]?.continued_hunk;
-      const linesInPage = parsed.map(line => ({ ...line, hunk: line.hunk + hunkOffset }));
-      if (pageIndex > 0 && !continued && linesInPage.length) {
-        linesInPage.unshift({ kind: 'context' as const, text: '⋯', hunk: hunkOffset + 1 });
-      }
-      hunkOffset += Math.max(1, parsed.at(-1)?.hunk ?? 0);
-      return linesInPage;
-    });
-  }, [diff, diffPages]);
+  const [pages, setPages] = useState([diff]);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [pageError, setPageError] = useState<string>();
+  const loadedCursors = useRef(new Set<string>());
+  const nextPage = pages.at(-1)?.next_cursor;
+  const loadNextPage = async () => {
+    if (!nextPage || loadedCursors.current.has(nextPage)) return;
+    loadedCursors.current.add(nextPage);
+    setLoadingPage(true);
+    setPageError(undefined);
+    try {
+      const page = await loadPage(nextPage);
+      if (page.path !== diff.path) throw new Error('文件路径不匹配');
+      setPages(current => [...current, page]);
+    } catch (error) {
+      loadedCursors.current.delete(nextPage);
+      setPageError(error instanceof ApiError && error.code === 'AGENT_WORKSPACE_GIT_DIFF_CURSOR_INVALID'
+        ? '改动已更新，请重新打开文件。' : '后续 Diff 加载失败');
+    } finally {
+      setLoadingPage(false);
+    }
+  };
+  const onLoadMore = nextPage && !loadingPage && !pageError ? () => void loadNextPage() : undefined;
+  const lines = useMemo(() => gitDiffPageLines(pages), [pages]);
   const splitLines = useMemo(() => splitDiffRows(lines, (previous, next) => previous.hunk !== next.hunk), [lines]);
   const lineEndingOnly = useMemo(() => gitDiffIsLineEndingOnly(lines), [lines]);
   const marks = useMemo(() => splitDiffMarks(splitLines, diff.conflicted), [splitLines, diff.conflicted]);
@@ -3362,10 +3403,10 @@ function WorkspaceGitFileDiffReview({ details, diff, diffPages, onOpenSource, on
     return <div className={`agent-diff-line ${line.kind}`} data-diff-change-index={changeIndexes.includes(index) ? index : undefined} key={`${side}:${rowIndex}:${line.oldLine ?? ''}:${line.newLine ?? ''}:${line.text}`} title={`双击打开源文件第 ${sourceLineForGitDiffLine(lines, index)} 行`} onDoubleClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, index))}><i>{number ?? ''}</i><HighlightedDiffCode path={diff.path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>;
   };
   return <section ref={diffRootRef} className="agent-git-file-diff-review">
-    <header><div><b title={diff.path}>{diff.path}</b><small><code>{details.commit.short_id}</code><span title={details.commit.subject}>{details.commit.subject || '（无提交说明）'}</span>{lineEndingOnly && <em>仅行尾格式变化（CRLF/LF）</em>}{diff.truncated && <em>还有后续内容</em>}</small></div><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} changeIndexes={changeIndexes}/><button type="button" className="agent-open-source-file" onClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{lines.length > 0 && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
+    <header><div><b title={diff.path}>{diff.path}</b><small><code>{details.commit.short_id}</code><span title={details.commit.subject}>{details.commit.subject || '（无提交说明）'}</span>{lineEndingOnly && !nextPage && <em>仅行尾格式变化（CRLF/LF）</em>}{pageError && <em role="alert">{pageError}</em>}</small></div><div className="agent-changes-diff-actions">{nextPage && <button type="button" className="agent-open-source-file" disabled={loadingPage} onClick={() => void loadNextPage()}>{loadingPage ? '加载中…' : pageError ? '重试' : '加载后续 Diff'}</button>}<DiffChangeNavigation rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} changeIndexes={changeIndexes}/><button type="button" className="agent-open-source-file" onClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{lines.length > 0 && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
     {!lines.length ? <p className="agent-git-file-diff-empty">{diff.diff ? '该文件没有可展示的文本行级 Diff。' : '该文件没有可显示的文本 Diff。'}</p> : mode === 'unified'
       ? <VirtualUnifiedDiff lines={lines} path={diff.path} inlineRanges={inlineRanges} changeIndexes={changeIndexes} resetKey={`${details.commit.id}:${diff.path}`} rootRef={diffRootRef} onWheelCapture={stopDiffOverscroll} onDoubleClick={line => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, line))} onReachEnd={onLoadMore}/>
-      : <SharedSplitDiff rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))} onReachEnd={onLoadMore}/>
+      : <SharedSplitDiff rows={splitLines} rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))} onReachEnd={onLoadMore}/>
     }
   </section>;
 }
@@ -3377,50 +3418,26 @@ function WorkspaceGitCommitReview({ details, initialDiff, loadDiff, onOpenSource
   onOpenSource: (path: string, line: number) => void;
 }) {
   const [selectedPath, setSelectedPath] = useState(initialDiff.path);
+  const host = useAgentSessionHost();
   const diffQuery = useQuery({
-    queryKey: ['workspace-git-commit-review-diff', details.repository.path, details.commit.id, selectedPath],
+    queryKey: sessionQueryKey(host, 'workspace-git-commit-review-diff', getAgentSessionCacheIdentity(), details.repository.path, details.commit.id, selectedPath),
     queryFn: () => selectedPath === initialDiff.path ? Promise.resolve(initialDiff) : loadDiff(selectedPath),
   });
-  const [pages, setPages] = useState<Array<WorkspaceGitFileDiff & { request_cursor?: string }>>([initialDiff]);
-  const [loadingPage, setLoadingPage] = useState(false);
-  const [pageError, setPageError] = useState<string | undefined>();
-  const loadedCursors = useRef(new Set<string>());
   const activeDiff = diffQuery.data;
-  useEffect(() => {
-    setPages(current => activeDiff ? [activeDiff, ...current.filter(page => page.request_cursor)] : []);
-    setPageError(undefined);
-    loadedCursors.current = new Set();
-  }, [activeDiff]);
-  const nextPage = pages.at(-1)?.next_cursor;
-  const loadNextPage = useCallback(async () => {
-    if (!nextPage || loadingPage || !activeDiff || loadedCursors.current.has(nextPage)) return;
-    const requestedCursor = nextPage;
-    loadedCursors.current.add(requestedCursor);
-    setLoadingPage(true);
-    setPageError(undefined);
-    try {
-      const page = await loadDiff(selectedPath, requestedCursor);
-      setPages(current => current.some(item => item.request_cursor === requestedCursor) ? current : [...current, { ...page, request_cursor: requestedCursor }]);
-    } catch {
-      loadedCursors.current.delete(requestedCursor);
-      setPageError('后续 Diff 加载失败，可重试。');
-    } finally {
-      setLoadingPage(false);
-    }
-  }, [activeDiff, loadDiff, loadingPage, nextPage, selectedPath]);
   return <section className="agent-git-commit-review">
     <ChangedFilesTree
       title="提交文件"
       empty="这个提交没有可展示的文件。"
       items={details.files.map(file => ({ path: file.path, value: file }))}
       selectedPath={selectedPath}
-      onSelect={file => { setSelectedPath(file.path); setPages([]); loadedCursors.current = new Set(); }}
+      onSelect={file => setSelectedPath(file.path)}
       renderMeta={file => <em>{file.status}</em>}
     />
-    {diffQuery.isLoading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : diffQuery.isError || !activeDiff ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>请重新选择文件后重试。</span></div> : <div className="agent-git-paged-diff"><WorkspaceGitFileDiffReview details={details} diff={{ ...activeDiff, truncated: Boolean(nextPage), next_cursor: nextPage }} diffPages={pages} onLoadMore={nextPage && !loadingPage ? () => void loadNextPage() : undefined} onOpenSource={onOpenSource}/>{pageError && <p role="alert">{pageError}<button type="button" onClick={() => void loadNextPage()}>重试</button></p>}{nextPage && <button type="button" className="agent-git-load-more-diff" disabled={loadingPage} onClick={() => void loadNextPage()}>{loadingPage ? '正在加载后续 Diff…' : '加载后续 Diff'}</button>}</div>}
+    {diffQuery.isLoading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : diffQuery.isError || !activeDiff ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>请重新选择文件后重试。</span></div> : <WorkspaceGitFileDiffReview key={selectedPath} details={details} diff={activeDiff} loadPage={cursor => loadDiff(selectedPath, cursor)} onOpenSource={onOpenSource}/>}
   </section>;
 }
-function WorkspaceGitWorkingDiffReview({ tab, onOpenSource, onSelectFile }: {
+function WorkspaceGitWorkingDiffReview({ tab, onOpenSource, onSelectFile, loadPage }: {
+  loadPage: (cursor: string) => Promise<WorkspaceGitFileDiff>;
   tab: Extract<WorkspaceToolTab, { kind: 'git-working' }>;
   onOpenSource: (path: string, line: number) => void;
   onSelectFile: (kind: WorkspaceGitChangeKind, file: WorkspaceGitChangedFile) => void;
@@ -3440,7 +3457,7 @@ function WorkspaceGitWorkingDiffReview({ tab, onOpenSource, onSelectFile }: {
     <aside className="agent-git-working-file-trees" aria-label="本地改动文件">
       <GitChangedFilesSplit staged={tab.changes.staged} unstaged={tab.changes.unstaged} selectedKind={tab.changeKind} selectedPath={tab.file.path} onSelect={onSelectFile}/>
     </aside>
-    {tab.loading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : tab.error ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>{tab.error}</span></div> : tab.diff ? <WorkspaceGitFileDiffReview details={details} diff={tab.diff} onOpenSource={onOpenSource}/> : <div className="agent-changes-empty"><span>选择一个文件查看 Diff。</span></div>}
+    {tab.loading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : tab.error ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>{tab.error}</span></div> : tab.diff ? <WorkspaceGitFileDiffReview key={`${tab.changeKind}:${tab.file.path}`} details={details} diff={tab.diff} loadPage={loadPage} onOpenSource={onOpenSource}/> : <div className="agent-changes-empty"><span>选择一个文件查看 Diff。</span></div>}
   </section>;
 }
 type CandidateFilePreviewRequest = { key: string; filename: string; url: string };
@@ -3995,7 +4012,7 @@ function WorkspaceDrawer({
   const handledMarkdownFileRequestKey = useRef<string | undefined>(undefined);
   const handledBrowserRequestKey = useRef<string | undefined>(undefined);
   const handledHtmlPreviewRequestKey = useRef<string | undefined>(undefined);
-  const handledReviewRequestId = useRef<string | undefined>(undefined);
+  const handledReviewRequestIds = useRef(new Map<string, string>());
   const handledSidebarRequests = useRef(new Map<string, string>());
   const [candidatePreview, setCandidatePreview] = useState<CandidateFilePreviewRequest>();
   const [sourceFileNavigation, setSourceFileNavigation] = useState<{ path: string; line: number }>();
@@ -4508,12 +4525,12 @@ function WorkspaceDrawer({
     void api.gitWorkingDiff(workspaceId, repository.path, changeKind, file.path, { bindingId, workDirectoryId }).then(diff => {
       updateScope(current => ({
         ...current,
-        tabs: current.tabs.map(tab => tab.kind === 'git-working' && tab.changeKind === changeKind && tab.file.path === file.path ? { ...tab, diff, loading: false, error: undefined } : tab),
+        tabs: current.tabs.map(tab => tab.kind === 'git-working' && tab.repository.path === repository.path && tab.changeKind === changeKind && tab.file.path === file.path ? { ...tab, diff, loading: false, error: undefined } : tab),
       }));
     }).catch(() => {
       updateScope(current => ({
         ...current,
-        tabs: current.tabs.map(tab => tab.kind === 'git-working' && tab.changeKind === changeKind && tab.file.path === file.path ? { ...tab, diff: undefined, loading: false, error: '请重新选择文件后重试。' } : tab),
+        tabs: current.tabs.map(tab => tab.kind === 'git-working' && tab.repository.path === repository.path && tab.changeKind === changeKind && tab.file.path === file.path ? { ...tab, diff: undefined, loading: false, error: '请重新选择文件后重试。' } : tab),
       }));
     });
   }, [api, bindingId, onOpen, updateScope, workDirectoryId, workspaceId]);
@@ -4549,10 +4566,10 @@ function WorkspaceDrawer({
     // A review request is a one-shot navigation command.  Its data remains
     // available for the user to reopen review manually, but an unrelated
     // parent render must never reopen a tab the user has just closed.
-    if (!reviewRequestId || !reviewChanges.length || handledReviewRequestId.current === reviewRequestId) return;
-    handledReviewRequestId.current = reviewRequestId;
+    if (!reviewRequestId || !reviewChanges.length || handledReviewRequestIds.current.get(scopeKey) === reviewRequestId) return;
+    handledReviewRequestIds.current.set(scopeKey, reviewRequestId);
     openChanges(reviewChanges[0]?.id);
-  }, [openChanges, reviewChanges, reviewRequestId]);
+  }, [openChanges, reviewChanges, reviewRequestId, scopeKey]);
   useEffect(() => {
     // `onOpen` is supplied by the page and may change identity on a render.
     // Consume each request once so closing the file tab cannot immediately
@@ -5063,7 +5080,7 @@ function WorkspaceDrawer({
         {gitSummaryRefreshError && <p className="agent-workspace-git-summary-error" role="alert">{gitSummaryRefreshError}</p>}
       </div>
     </article>}
-    {!workspaceGitRepository && conversation && <article className="agent-workspace-changes"><FileText size={16}/><div><small>变更</small><button type="button" disabled={!sessionChanges.length} onClick={() => onReviewChanges?.(sessionChanges)}><span><b>{sessionChanges.length ? `${sessionChanges.length} 个文件已更改` : '暂无变更'}</b>{sessionChanges.length > 0 && <em><ins>{`+${sessionChangeAdditions}`}</ins><del>{`-${sessionChangeDeletions}`}</del></em>}</span></button></div></article>}
+    {!workspaceGitRepository && conversation && <article className="agent-workspace-changes"><FileText size={16}/><div><small>变更</small><button type="button" disabled={!sessionChanges.length} onClick={() => onReviewChanges?.(sessionChanges)}><span><b>{sessionChanges.length ? `${sessionChanges.length} 个文件已更改` : '暂无变更'}</b>{sessionChanges.length > 0 && sessionChanges.every(change => !change.contentUnavailable) && <em><ins>{`+${sessionChangeAdditions}`}</ins><del>{`-${sessionChangeDeletions}`}</del></em>}</span></button></div></article>}
     {runtimeTasks.length > 0 && <article className="agent-workspace-subagents"><Bot size={16}/><div><small>子智能体</small><button type="button" onClick={() => openRuntimeTasks()} aria-label={`查看全部 ${runtimeTasks.length} 个子智能体任务`}><span className="agent-workspace-subagent-summary"><span className="agent-workspace-subagent-avatars">{runtimeTasks.map(task => <RuntimeTaskGlyph key={task.id} task={task} size={18} sessionStopped={sessionStopped}/>)}</span><b>查看全部 ({runtimeTasks.length})</b></span></button></div></article>}
     {children.length > 0 && <ChildConversationSummary key={bindingId} children={children} activity={visibleChildActivity.filter(child => child.parent_binding_id === bindingId)} onSelect={openChild} onViewAll={openChildren}/>}
     {/*
@@ -5126,12 +5143,12 @@ function WorkspaceDrawer({
               {canPreviewImage ? <img className="agent-file-media-preview" src={selectedAttachment?.image_data_url || selectedFileUrl} alt={selectedAttachment?.filename || '附件预览'}/> : canPreviewPdf ? <iframe className="agent-file-media-preview" title={selectedAttachment?.filename || 'PDF 预览'} src={selectedFileUrl}/> : textPreviewable ? previewQuery.isLoading ? <p>正在读取文件…</p> : previewQuery.isError ? <p>文件预览不可用，请下载后查看。</p> : previewState ? <div className="agent-file-preview-paged"><WorkspaceTextPreview path={selectedFile} content={previewState.content} lightweight={lightweightPreview} highlight={lightweightPreview ? undefined : highlightedFileSelection?.path === selectedFile ? highlightedFileSelection.selection : undefined} highlightLine={lightweightPreview ? undefined : sourceFileNavigation?.path === selectedFile ? sourceFileNavigation.line : undefined} onAnnotate={!lightweightPreview && onAnnotateFileSelection ? (selection, quote) => onAnnotateFileSelection(selectedFile, selection, quote) : undefined} onOpenWorkspaceFile={openMarkdownPreviewLink}/>{previewState.nextOffset !== undefined && <footer><span>已加载 {formatFileSize(previewState.nextOffset)} / {formatFileSize(previewState.totalBytes)}</span><button type="button" onClick={() => void loadMorePreview()} disabled={previewMoreLoading}>{previewMoreLoading ? '正在加载…' : '加载更多'}</button></footer>}</div> : null : <p>此文件不提供浏览器预览，请下载后查看。</p>}
             </> : <p>选择一个文件以预览或下载。</p>}</div>
           </section>}
-          {scopeState.tabs.some(tab => tab.kind === 'changes') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'changes' ? 'active' : ''}`}><WorkspaceChangesReview changes={reviewChanges} selectedId={scopeState.selectedChangeId} onSelect={selectedChangeId => updateScope(current => ({ ...current, selectedChangeId }))} onOpenSource={openSourceFile} workspaceRoot={details.working_directory}/></div>}
+          {scopeState.tabs.some(tab => tab.kind === 'changes') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'changes' ? 'active' : ''}`}><WorkspaceChangesReview workspaceId={workspaceId} bindingId={bindingId} changes={reviewChanges} selectedId={scopeState.selectedChangeId} onSelect={selectedChangeId => updateScope(current => ({ ...current, selectedChangeId }))} onOpenSource={openSourceFile} workspaceRoot={details.working_directory}/></div>}
           {scopeState.tabs.some(tab => tab.kind === 'children') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'children' ? 'active' : ''}`}><section className="agent-child-details-panel" aria-label="全部子会话"><ChildConversationList children={children} activity={visibleChildActivity.filter(child => child.parent_binding_id === bindingId)} onSelect={openChild}/></section></div>}
           {scopeState.tabs.some(tab => tab.kind === 'inputs') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'inputs' ? 'active' : ''}`}><ConversationSourcesReview origin="input" sources={inputSources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }} onOpenWorkspaceOutput={source => { if (!source.workspacePath) return; setCandidatePreview(undefined); selectFile(source.workspacePath); }}/></div>}
           {scopeState.tabs.some(tab => tab.kind === 'outputs') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'outputs' ? 'active' : ''}`}><ConversationSourcesReview origin="output" sources={outputSources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }} onOpenWorkspaceOutput={source => { if (!source.workspacePath) return; setCandidatePreview(undefined); selectFile(source.workspacePath); }}/></div>}
-          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git' }> => tab.kind === 'git').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitCommitReview key={`${tab.details.commit.id}:${tab.diff.path}`} details={tab.details} initialDiff={tab.diff} loadDiff={(path, cursor) => api.gitDiff(workspaceId, tab.details.repository.path, tab.details.commit.id, path, { ...gitOptions, cursor })} onOpenSource={openSourcePath}/></div>)}
-          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git-working' }> => tab.kind === 'git-working').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitWorkingDiffReview tab={tab} onOpenSource={openSourcePath} onSelectFile={(kind, file) => openGitWorkingDiff(tab.repository, kind, file, tab.changes)}/></div>)}
+          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git' }> => tab.kind === 'git').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitCommitReview key={`${scopeKey}:${tab.details.repository.path}:${tab.details.commit.id}:${tab.diff.path}`} details={tab.details} initialDiff={tab.diff} loadDiff={(path, cursor) => api.gitDiff(workspaceId, tab.details.repository.path, tab.details.commit.id, path, { ...gitOptions, cursor })} onOpenSource={openSourcePath}/></div>)}
+          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git-working' }> => tab.kind === 'git-working').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitWorkingDiffReview key={`${scopeKey}:${tab.repository.path}`} tab={tab} loadPage={cursor => api.gitWorkingDiff(workspaceId, tab.repository.path, tab.changeKind, tab.file.path, { ...gitOptions, cursor })} onOpenSource={openSourcePath} onSelectFile={(kind, file) => openGitWorkingDiff(tab.repository, kind, file, tab.changes)}/></div>)}
           {scopeState.tabs.some(tab => tab.kind === 'subagents') && <div className={`agent-subagent-tab-panel ${scopeState.activeTabId === 'subagents' ? 'active' : ''}`}><RuntimeTaskTab tasks={runtimeTasks} definitions={agentDefinitions} selectedTaskId={scopeState.selectedRuntimeTaskId} onSelect={taskId => updateScope(current => ({ ...current, selectedRuntimeTaskId: taskId }))} sessionStopped={sessionStopped}/></div>}
           {sidebarQuestion && scopeState.tabs.some(tab => tab.kind === 'sidebar-chat') && <div className={`agent-sidebar-chat-tab-panel ${scopeState.activeTabId === 'sidebar-chat' ? 'active' : ''}`}><SidebarConversationPane key={sidebarQuestion.sourceBindingId} workspaceId={workspaceId} sourceBindingId={sidebarQuestion.sourceBindingId} sidebarBindingId={sidebarQuestion.sidebarBindingId} initialReference={sidebarQuestion.reference} draft={sidebarQuestion.draft} onDraftChange={draft => onSidebarDraftChange(sidebarQuestion.sourceBindingId, draft)} onOpenConversationReference={reference => { setFullScreen(false); setFullScreenView('conversation'); onOpenConversationReference({ ...reference, source_binding_id: reference.source_binding_id ?? sidebarQuestion.sourceBindingId }); }} onBindingCreated={sidebarBindingId => onSidebarBindingCreated(sidebarQuestion.sourceBindingId, sidebarBindingId)} onPreviewAttachment={onPreviewAttachment}/></div>}
           {workspaceTerminalTabs.map(tab => <div key={tab.id} className={`agent-terminal-tab-panel ${scopeState.activeTabId === tab.id ? 'active' : ''}`}>{runtimeAvailable ? <WorkspaceTerminal workspaceId={workspaceId} terminalInstanceId={tab.terminalInstanceId} bindingId={tab.bindingId} workDirectoryId={tab.workDirectoryId} workingDirectory={details.working_directory}/> : <div className="agent-drawer-empty"><LoaderCircle className="agent-drawer-spinner" size={20}/><b>终端正在恢复</b><span>文件仍可使用；运行环境恢复后终端会自动可用。</span></div>}</div>)}
@@ -5273,8 +5290,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   const [workspaceToolsScope, setWorkspaceToolsScope] = useState<{ scopeKey: string; workDirectoryId?: string }>();
   const [focusedChild, setFocusedChild] = useState<{ parentId: string; childId: string }>();
   const [fullScreenConversationActive, setFullScreenConversationActive] = useState(false);
-  const [reviewChanges, setReviewChanges] = useState<WorkspaceFileChange[]>([]);
-  const [reviewRequestId, setReviewRequestId] = useState<string>();
+  const [reviews, setReviews] = useState<Record<string, { changes: WorkspaceFileChange[]; requestId: string }>>({});
   const [editing, setEditing] = useState(false);
   const [draggedBindingId, setDraggedBindingId] = useState<string>();
   const [dragTarget, setDragTarget] = useState<{ bindingId: string; after: boolean }>();
@@ -8273,10 +8289,10 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   const sessionFileChanges = useMemo(() => workspaceFileChanges(displayedEvents), [displayedEvents]);
   const openChangesReview = useCallback((changes: WorkspaceFileChange[]) => {
     if (!changes.length) return;
-    setReviewChanges(changes);
-    setReviewRequestId(randomId());
+    const requestId = randomId();
+    setReviews(current => ({ ...current, [workspaceToolScopeKey]: { changes, requestId } }));
     setDrawerOpen(true);
-  }, [setDrawerOpen]);
+  }, [setDrawerOpen, workspaceToolScopeKey]);
   const openSourceLocation = useCallback((path: string, line: number) => {
     setSourceLocationRequest({ key: randomId(), path, line });
     setDrawerOpen(true);
@@ -12066,8 +12082,8 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       browserRequest={browserRequest}
       onBrowserRequestHandled={key => setBrowserRequest(current => current?.key === key ? undefined : current)}
       htmlPreviewRequest={htmlPreviewRequest}
-      reviewChanges={reviewChanges}
-      reviewRequestId={reviewRequestId}
+      reviewChanges={reviews[workspaceToolScopeKey]?.changes ?? []}
+      reviewRequestId={reviews[workspaceToolScopeKey]?.requestId}
       sessionChanges={sessionFileChanges}
       onReviewChanges={openChangesReview}
       runtimeAvailable={Boolean(runtime?.terminal_available ?? runtime?.write_available)}

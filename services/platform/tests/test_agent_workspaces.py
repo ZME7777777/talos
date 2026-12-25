@@ -7315,3 +7315,44 @@ def test_agent_workspace_goal_control_delegates_to_native_runtime(settings, db_s
         ("STOP", None, None),
         ("RESUME", None, None),
     ]
+
+
+def test_git_review_preserves_hunk_boundaries_and_rejects_changed_worktree(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(tmp_path), *args])
+
+    git("init", "-q")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    path = tmp_path / "demo.txt"
+    middle = "".join(f"context {n}\n" for n in range(40))
+    path.write_text("--counter;\n" + middle + "old\n")
+    git("add", path.name)
+    git("commit", "-qm", "base")
+    path.write_text("++counter;\n" + middle + "new\n")
+    git("commit", "-qam", "change")
+    commit = git("rev-parse", "HEAD").decode().strip()
+    patch = git("show", "--format=", "--no-renames", commit, "--", path.name)
+    boundary = patch.rindex(b"\n@@ ") + 1
+    scope = (tmp_path, "runtime", ("runtime",), "demo")
+    monkeypatch.setattr(workspace, "_authorized_repository", lambda *_: (tmp_path, "demo"))
+    with settings_context(Settings(credentials_master_key="test-git-diff-cursor-key-0123456789")):
+        for cut in (boundary, boundary - 1, patch.index(b"+++counter;")):
+            first = workspace.git_file_diff(*scope, commit, path.name, page_size=cut)
+            second = workspace.git_file_diff(*scope, commit, path.name, first["next_cursor"])
+            tail = second["diff"]
+            if second["continued_hunk"]:
+                if cut == patch.index(b"+++counter;"):
+                    assert tail.startswith("@@ -2,3 +1,4 @@\n")
+                tail = tail.split("\n", 1)[1]
+            assert (first["diff"] + tail).encode() == patch
+
+        path.write_text("中文测试\n" * 50_000)
+        local = (*scope, "UNSTAGED", path.name)
+        first = workspace.git_working_file_diff(*local)
+        assert first["diff"].endswith("\n") and first["next_cursor"]
+        second = workspace.git_working_file_diff(*local, first["next_cursor"])
+        assert (first["diff"] + second["diff"]).encode() == git("diff", "--", path.name)
+        path.write_text("different\n")
+        with pytest.raises(DomainError, match="分页标识"):
+            workspace.git_working_file_diff(*local, first["next_cursor"])

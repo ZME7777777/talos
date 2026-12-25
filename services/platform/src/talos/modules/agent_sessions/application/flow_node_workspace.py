@@ -815,6 +815,7 @@ def git_change_file_diff(
     path: str,
     binding_id: str | None = None,
     work_directory_id: str | None = None,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
     project_root, runtime_root, _, _ = _authorize_entry(
         db, flow_run_id=flow_run_id, attempt_id=attempt_id
@@ -829,7 +830,7 @@ def git_change_file_diff(
     )
     _validate_scope_roots(project_root, runtime_root, roots)
     return agent_workspace_host.git_working_file_diff(
-        project_root, str(runtime_root), roots, repository_path, kind, path
+        project_root, str(runtime_root), roots, repository_path, kind, path, cursor
     )
 
 

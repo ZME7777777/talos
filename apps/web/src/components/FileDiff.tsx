@@ -203,8 +203,8 @@ function SplitDiffScrollRail({ side, viewportId, height, scrollHeight, scrollTop
 }
 
 /** Both vertical rails control one native viewport; the bottom bar moves only code. */
-export function SharedSplitDiff({ before, after, resetKey, marks, rootRef, onReachEnd }: {
-  before: ReactNode[]; after: ReactNode[]; resetKey: string; marks: SplitDiffMark[]; rootRef?: React.RefObject<HTMLElement | null>; onReachEnd?: () => void;
+export function SharedSplitDiff({ rows, before, after, resetKey, marks, rootRef, onReachEnd }: {
+  rows: SplitDiffRow<unknown>[]; before: ReactNode[]; after: ReactNode[]; resetKey: string; marks: SplitDiffMark[]; rootRef?: React.RefObject<HTMLElement | null>; onReachEnd?: () => void;
 }) {
   const viewportId = useId();
   const splitRootRef = useRef<HTMLDivElement>(null);
@@ -264,14 +264,17 @@ export function SharedSplitDiff({ before, after, resetKey, marks, rootRef, onRea
       const index = Number((event as CustomEvent<number>).detail);
       const viewport = viewportRef.current;
       if (!viewport || !Number.isFinite(index)) return;
+      // A replacement occupies fewer split rows than unified patch lines.
+      const row = rows.findIndex(item => item.before?.index === index || item.after?.index === index);
+      if (row < 0) return;
       navigationIndex.current = index;
-      viewport.scrollTop = Math.max(0, index * DIFF_ROW_HEIGHT - (viewport.clientHeight - DIFF_ROW_HEIGHT) / 2);
+      viewport.scrollTop = Math.max(0, row * DIFF_ROW_HEIGHT - (viewport.clientHeight - DIFF_ROW_HEIGHT) / 2);
       updateRowWindow();
     };
     const root = rootRef?.current ?? splitRootRef.current;
     root?.addEventListener('diff-navigate', navigate);
     return () => root?.removeEventListener('diff-navigate', navigate);
-  }, [rootRef, updateRowWindow, resetKey]);
+  }, [rootRef, rows, updateRowWindow, resetKey]);
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     const scrollbar = scrollbarRef.current;
@@ -290,7 +293,7 @@ export function SharedSplitDiff({ before, after, resetKey, marks, rootRef, onRea
       })) });
       const targetIndex = navigationIndex.current;
       if (targetIndex !== null) {
-        const target = Array.from(before.children).find(child => (child as HTMLElement).dataset.diffChangeIndex === String(targetIndex)) as HTMLElement | undefined;
+        const target = viewport.querySelector<HTMLElement>(`[data-diff-change-index="${targetIndex}"]`);
         if (target) {
           navigationIndex.current = null;
           target.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -355,7 +358,9 @@ export function DiffChangeNavigation({ rootRef, resetKey, changeIndexes }: { roo
   useEffect(() => { activeChange.current = -1; }, [resetKey]);
   const move = (direction: -1 | 1) => {
     if (!changeIndexes.length) return;
-    activeChange.current = (activeChange.current + direction + changeIndexes.length) % changeIndexes.length;
+    activeChange.current = activeChange.current < 0 && direction < 0
+      ? changeIndexes.length - 1
+      : (activeChange.current + direction + changeIndexes.length) % changeIndexes.length;
     const target = rootRef.current?.querySelector<HTMLElement>(`[data-diff-change-index="${changeIndexes[activeChange.current]}"]`);
     if (!target) {
       rootRef.current?.dispatchEvent(new CustomEvent('diff-navigate', { detail: changeIndexes[activeChange.current] }));
@@ -390,6 +395,6 @@ export function FileDiff({ path, patch, unavailable = false }: { path: string; p
     <header><span>上一版本 → 当前版本{lineEndingOnly && <small>仅行尾格式变化（CRLF/LF）</small>}</span><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={rootRef} resetKey={resetKey} changeIndexes={changes}/><div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div></div></header>
     {unavailable ? <div className="capability-package-empty">二进制或大文件不支持行级对比，可下载两版查看。</div> : !lines.length ? <div className="capability-package-empty">文件内容相同</div> : mode === 'unified'
       ? <VirtualUnifiedDiff lines={lines} path={path} inlineRanges={inlineRanges} changeIndexes={changes} resetKey={resetKey} rootRef={rootRef}/>
-      : <SharedSplitDiff rootRef={rootRef} resetKey={resetKey} marks={marks} before={rows.map((row, index) => render(row.before, 'before', index))} after={rows.map((row, index) => render(row.after, 'after', index))}/>}
+      : <SharedSplitDiff rows={rows} rootRef={rootRef} resetKey={resetKey} marks={marks} before={rows.map((row, index) => render(row.before, 'before', index))} after={rows.map((row, index) => render(row.after, 'after', index))}/>}
   </section>;
 }

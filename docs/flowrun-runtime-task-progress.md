@@ -19431,3 +19431,21 @@ Talos 提交 `0717c589d44db79ffa6d3ee16c96f36e1164f0ae`，沿用 OpenHands basel
 只读容器中 UID 10001 可解析，`ssh -G` 通过。原会话使用更新后的 Git 技能和已绑定的
 HTTP 协议，两个目标仓库均通过 `git ls-remote` 读到 HEAD。单独以 SSH 严格校验直连时，
 因缺少已信任的 GitLab ED25519 主机密钥而停止，未关闭校验或写入信任记录。
+
+### DIFF-01 会话文件审查与 Git 分页一致性 — DONE（本地验证，未部署）
+
+会话审查按同一路径首末次成功 FileEditorObservation 的快照计算净差异。普通事件保留
+20,000 字符预览上限。打开截断记录时，Agent Workspace 和 FlowRun 节点按绑定与正式
+事件 ID 读取脱敏快照，返回前复核授权和运行代次。单侧超过 1 MiB 或 30,000 个换行、
+双侧行级编辑距离超过 2,000 时给出查看源文件提示。缺少完整快照的其他工具操作不推断
+文件全貌。
+
+Git 提交分页保留真实 hunk 边界，合并续页后对齐左右行并保留行首自增、自减代码。
+暂存和未暂存补丁按完整行分页，游标绑定仓库、路径、暂存状态与补丁摘要。翻页前
+内容变化会拒绝原游标。并排导航使用对齐行位置，两种模式保留末尾留白。
+
+验证通过 30 项定向 pytest、10 项 Diff 模型测试、4 项受控接口 Chromium 用例、Web
+typecheck 与 git diff --check。临时 Git 仓库的 3,200 行替换和跨 hunk 第 121 行与
+git show 一致，633,719 字节本地补丁分页拼回后与 git diff 逐字节一致。受影响文件
+Ruff、ESLint、Pyright 与基线比较无新增诊断。唯一 Alembic head 为 0236_codex_catalog。
+未改 SDK、运行镜像和数据库结构，未在 Windows 开发主机部署或读取用户真实会话。

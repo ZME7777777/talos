@@ -958,11 +958,13 @@ async def agent_workspace_git_working_diff(
     path: str = Query(...),
     binding_id: str | None = Query(default=None),
     work_directory_id: str | None = Query(default=None),
+    cursor: str | None = Query(default=None, max_length=4096),
 ) -> dict[str, Any]:
     return await run_blocking_auxiliary(
         container,
         lambda session: workspace.git_change_file_diff(
-            session, workspace_id, repository_path, kind, path, binding_id, work_directory_id
+            session, workspace_id, repository_path, kind, path, binding_id,
+            work_directory_id, cursor,
         ),
     )
 
@@ -1872,6 +1874,31 @@ async def agent_conversation_history(
             session, workspace_id, binding_id, None, history_cursor
         ),
         conversations.read_prepared_conversation_events,
+        project,
+        history=True,
+    )
+
+
+@router.get("/agent-workspaces/{workspace_id}/conversations/{binding_id}/file-edit")
+async def agent_conversation_file_edit(
+    workspace_id: str,
+    binding_id: str,
+    container: ContainerDep,
+    first: Annotated[str, Query(min_length=1, max_length=200)],
+    last: Annotated[str, Query(min_length=1, max_length=200)],
+) -> dict[str, Any]:
+    def project(session: Any, prepared: Any, snapshots: dict[str, str]) -> dict[str, Any]:
+        conversations.assert_prepared_conversation_events_current(session, prepared)
+        return snapshots
+
+    return await run_formal_events(
+        container,
+        lambda session: conversations.prepare_conversation_events(
+            session, workspace_id, binding_id, None
+        ),
+        lambda prepared: conversation_history.file_edit_snapshots(
+            prepared.locator.handle, first, last
+        ),
         project,
         history=True,
     )

@@ -3728,15 +3728,18 @@ test('launcher opens Git history without closing the workspace tools', async ({ 
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/commit?**', route => json(route, {
     repository, commit: { id: 'abcdef123456', short_id: 'abcdef', author: 'Talos', date: now, subject: 'Initial commit' }, files: [{ path: 'scripts/run.py', status: 'M' }],
   }));
-  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/diff?**', route => json(route, {
-    path: 'scripts/run.py',
-    diff: "@@ -1,81 +1,81 @@\n-print('old')\n+print('new')\n" + ' context\n'.repeat(80)
+  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/diff?**', route => json(route, new URL(route.request().url()).searchParams.get('cursor') === 'tail' ? {
+    path: 'scripts/run.py', continued_hunk: true,
+    diff: "@@ -2,80 +1,81 @@\n+print('new')\n" + ' context\n'.repeat(80)
       + '@@ -100 +100,2 @@\n tail\n+added tail\n@@ -120,2 +121 @@\n-removed tail\n last\n',
     truncated: false,
+  } : {
+    path: 'scripts/run.py', diff: "@@ -1,81 +1,81 @@\n-print('old')\n", truncated: true, next_cursor: 'tail',
   }));
   await page.locator('.agent-git-log button').filter({ hasText: 'Initial commit' }).click();
   await page.getByRole('tree', { name: '提交文件树' }).getByRole('button', { name: 'run.py M' }).click();
   const diff = page.locator('.agent-git-file-diff-review');
+  await diff.getByRole('button', { name: '加载后续 Diff' }).click();
   await expect(diff.locator('.agent-diff-split .addition').filter({ hasText: "print('new')" })).toBeVisible();
   await expect(diff.locator('.agent-diff-split .deletion').filter({ hasText: "print('old')" })).toBeVisible();
   await expect(diff.locator('.addition .hljs-string .agent-diff-inline-change')).toHaveText('new');
@@ -3771,14 +3774,18 @@ test('launcher opens Git history without closing the workspace tools', async ({ 
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/changes?**', route => json(route, {
     repository, staged: [], unstaged: [{ path: 'conflict.txt', status: 'U' }],
   }));
-  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/working-diff?**', route => json(route, {
-    path: 'conflict.txt', diff: '@@ -1 +1,5 @@\n+<<<<<<< HEAD\n ours\n+=======\n+theirs\n+>>>>>>> other\n',
-    truncated: false, conflicted: true,
+  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/working-diff?**', route => json(route, new URL(route.request().url()).searchParams.get('cursor') === 'more' ? {
+    path: 'conflict.txt', diff: '+theirs\n+>>>>>>> other\n', truncated: false, conflicted: true,
+  } : {
+    path: 'conflict.txt', diff: '@@ -1 +1,5 @@\n+<<<<<<< HEAD\n ours\n+=======\n',
+    truncated: true, next_cursor: 'more', conflicted: true,
   }));
   await page.getByRole('navigation', { name: '工作区页签' }).getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('navigation', { name: 'Git 视图' }).getByRole('button', { name: '本地改动', exact: true }).press('Enter');
   await page.getByRole('navigation', { name: '未暂存' }).getByText('conflict.txt', { exact: true }).click();
   const conflictDiff = page.locator('.agent-git-working-review .agent-git-file-diff-review');
+  await conflictDiff.getByRole('button', { name: '加载后续 Diff' }).click();
+  await expect(conflictDiff.getByText('theirs', { exact: true })).toBeVisible();
   await expect(conflictDiff.getByText('合并冲突 · 当前分支与工作区')).toBeVisible();
   await expect(conflictDiff.getByRole('button', { name: '定位冲突', exact: true })).toHaveCount(2);
   await expect(conflictDiff.getByRole('button', { name: '定位新增', exact: true })).toHaveCount(0);
@@ -6698,3 +6705,35 @@ for (const platform of ['MacIntel', 'Win32'] as const) {
     await expect(terminal.locator('.xterm-selection > div')).toHaveCount(0);
   });
 }
+
+test('workspace file review loads complete edit endpoints only on demand and navigates past the preview', async ({ page }) => {
+  const path = '/runtime/workspace/project/Demo.java';
+  const prefix = Array.from({ length: 420 }, (_, index) => `    int line${index} = 0;`.padEnd(51)).join('\n') + '\n';
+  const preview = prefix.slice(0, 20_000);
+  await openWorkspace(page, [
+    { id: 'user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '修改文件', timestamp: now } },
+    ...[1, 2].flatMap(i => [
+      { id: 'action' + i, event_type: 'TOOL_CALL', payload: { parent_id: i === 1 ? 'user' : 'result1', action_id: 'action' + i, tool_call_id: 'call' + i, tool_name: 'file_editor', event_name: 'FileEditorAction', details: { command: 'str_replace', path }, timestamp: now } },
+      { id: 'result' + i, event_type: 'TOOL_RESULT', payload: { parent_id: 'action' + i, action_id: 'action' + i, tool_call_id: 'call' + i, tool_name: 'file_editor', event_name: 'FileEditorObservation', details: { command: 'str_replace', path, old_content: preview, new_content: preview, snapshot_truncated: true }, timestamp: now } },
+    ]),
+    { id: 'reply', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'result2', content: '已修改。', final_reply: true, timestamp: now } },
+  ]);
+  const requests: string[] = [];
+  await page.route('**/conversations/scheduled-conversation/file-edit?**', route => {
+    requests.push(new URL(route.request().url()).search);
+    return json(route, { path, before: prefix + 'int value = 1;\n', after: prefix + 'int value = 3;\n' });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const review = page.getByRole('button', { name: '已编辑 1 个文件' });
+  await expect(review).toBeVisible();
+  expect(requests).toHaveLength(0);
+  await review.click();
+  const diff = page.locator('.agent-changes-diff');
+  await expect(diff.locator('header ins')).toHaveText('+1');
+  await expect(diff.locator('header del')).toHaveText('-1');
+  await diff.getByRole('button', { name: '下一处改动' }).click();
+  await expect(diff.locator('.addition code')).toHaveText('int value = 3;');
+  await expect(diff.locator('.addition i')).toHaveText('421');
+  await expect(diff.locator('.deletion i')).toHaveText('421');
+  expect(requests).toEqual(['?first=result1&last=result2']);
+});

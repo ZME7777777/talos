@@ -769,7 +769,7 @@ def _stream_git_diff_page(
     starting_new_line = new_line
     page_old_count = 0
     page_new_count = 0
-    selected_continued_hunk = resume_hunk
+    counting_continuation = resume_hunk
     deadline = time.monotonic() + _GIT_TIMEOUT_SECONDS
     try:
         eof = False
@@ -804,20 +804,7 @@ def _stream_git_diff_page(
                         413,
                     )
                 if line_index < start:
-                    if line.startswith(b"@@ "):
-                        match = re.match(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
-                        if match:
-                            old_position = int(match.group(1))
-                            new_position = int(match.group(2))
-                        in_hunk = True
-                    if in_hunk:
-                        if line.startswith(b"-") and not line.startswith(b"---"):
-                            old_position += 1
-                        elif line.startswith(b"+") and not line.startswith(b"+++"):
-                            new_position += 1
-                        elif line.startswith(b" "):
-                            old_position += 1
-                            new_position += 1
+                    # The signed cursor already carries positions at the page boundary.
                     line_index += 1
                     continue
                 if size >= page_size:
@@ -825,11 +812,6 @@ def _stream_git_diff_page(
                     has_more = True
                     eof = True
                     break
-                if resume_hunk and line_index == start:
-                    if line.startswith(b"@@ "):
-                        selected_continued_hunk = False
-                    else:
-                        selected_continued_hunk = True
                 if line_index >= start and not in_hunk and not line.startswith(b"@@ "):
                     if first_page:
                         selected.extend(line)
@@ -837,6 +819,8 @@ def _stream_git_diff_page(
                     line_index += 1
                     continue
                 if line.startswith(b"@@ "):
+                    # A synthetic header covers only the resumed fragment.
+                    counting_continuation = False
                     match = re.match(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
                     if match:
                         old_position = int(match.group(1))
@@ -856,21 +840,21 @@ def _stream_git_diff_page(
                     )
                 selected.extend(line)
                 size += len(line)
-                if line.startswith(b"-") and not line.startswith(b"---"):
+                if line.startswith(b"-"):
                     old_position += 1
-                    page_old_count += 1
-                elif line.startswith(b"+") and not line.startswith(b"+++"):
+                    page_old_count += int(counting_continuation)
+                elif line.startswith(b"+"):
                     new_position += 1
-                    page_new_count += 1
+                    page_new_count += int(counting_continuation)
                 elif line.startswith(b" "):
                     old_position += 1
                     new_position += 1
-                    page_old_count += 1
-                    page_new_count += 1
+                    page_old_count += int(counting_continuation)
+                    page_new_count += int(counting_continuation)
                 line_index += 1
             if eof:
                 break
-        if buffer and not continued_hunk:
+        if buffer and not has_more:
             if line_index < start:
                 line_index += 1
             else:
@@ -888,7 +872,7 @@ def _stream_git_diff_page(
         if status not in (0, -9, -15):
             raise DomainError("AGENT_WORKSPACE_GIT_DIFF_FAILED", "读取 Git Diff 失败", 502)
         prefix = b""
-        if not first_page and selected_continued_hunk:
+        if not first_page and resume_hunk:
             prefix = (
                 f"@@ -{starting_old_line},{page_old_count} "
                 f"+{starting_new_line},{page_new_count} @@\n"
@@ -1345,6 +1329,7 @@ def git_working_file_diff(
     repository_path: str,
     kind: str,
     path: str,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
     """Return a bounded read-only Diff for one staged or unstaged file."""
 
@@ -1370,11 +1355,33 @@ def git_working_file_diff(
         output = _git_run(repository, "diff", "--ours", "--no-ext-diff", "--", selected_path)
     else:
         output = _git_run(repository, "diff", "--no-ext-diff", "--", selected_path)
-    value = output or b""
+    if output is None:
+        raise DomainError("AGENT_WORKSPACE_GIT_DIFF_FAILED", "无法读取 Git Diff", 502)
+    # A working tree has no immutable commit ID. Bind the byte offset to this
+    # exact patch and stage so a later edit cannot be appended to an old page.
+    identity = f"{selected_kind}:{sha256(output).hexdigest()}"
+    start = (
+        _decode_git_diff_cursor(cursor, repository, identity, selected_path)[0] if cursor else 0
+    )
+    end = min(start + _GIT_DIFF_LIMIT, len(output))
+    if end < len(output):
+        end = output.rfind(b"\n", start, end) + 1
+        if end <= start:
+            raise DomainError(
+                "AGENT_WORKSPACE_GIT_DIFF_LINE_TOO_LARGE",
+                "Diff 单行超过安全上限，请通过查看源文件检查",
+                413,
+            )
+    next_cursor = (
+        _encode_git_diff_cursor(repository, identity, selected_path, end, 0, 0, False)
+        if end < len(output)
+        else None
+    )
     return {
         "path": selected_path,
-        "diff": value[:_GIT_DIFF_LIMIT].decode("utf-8", errors="replace"),
-        "truncated": len(value) > _GIT_DIFF_LIMIT,
+        "diff": output[start:end].decode("utf-8", errors="replace"),
+        "truncated": next_cursor is not None,
+        "next_cursor": next_cursor,
         "conflicted": selected["status"] == "U",
     }
 
@@ -2033,12 +2040,13 @@ def git_change_file_diff(
     path: str,
     binding_id: str | None = None,
     work_directory_id: str | None = None,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
     project_root, runtime_root, file_roots = _git_scope(
         db, workspace_id, work_directory_id, binding_id
     )
     return git_working_file_diff(
-        project_root, runtime_root, file_roots, repository_path, kind, path
+        project_root, runtime_root, file_roots, repository_path, kind, path, cursor
     )
 
 

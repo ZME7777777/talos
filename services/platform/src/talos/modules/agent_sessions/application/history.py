@@ -179,3 +179,13 @@ def message_page(
         "query_scope": "current_page",
         "max_content_chars": max_content_chars,
     }
+
+
+def file_edit_snapshots(handle: RuntimeHandle, first: str, last: str) -> dict[str, str]:
+    """Resolve the two endpoints of a review without reading the live workspace."""
+    runtime = get_runtime()
+    initial = runtime.read_file_edit(handle, first)
+    final = initial if first == last else runtime.read_file_edit(handle, last)
+    if not initial or not final or initial["path"] != final["path"]:
+        raise DomainError("FILE_EDIT_UNAVAILABLE", "无法读取该文件的完整编辑快照", 404)
+    return {"path": initial["path"], "before": initial["before"], "after": final["after"]}

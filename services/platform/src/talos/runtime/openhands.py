@@ -3898,9 +3898,22 @@ class OpenHandsRuntime:
                 # the governed lifecycle projection and stable event identities.
                 private_detail_fields.add("prompt")
             payload["event_name"] = event_name
-            payload["details"] = cls._safe_event_detail(
-                {key: value for key, value in detail.items() if key not in private_detail_fields}
+            safe_detail = cast(
+                dict[str, Any],
+                cls._safe_event_detail(
+                    {
+                        key: value
+                        for key, value in detail.items()
+                        if key not in private_detail_fields
+                    }
+                ),
             )
+            payload["details"] = safe_detail
+            if kind == "ObservationEvent" and event_name == "FileEditorObservation":
+                safe_detail["snapshot_truncated"] = any(
+                    isinstance(detail.get(key), str) and len(detail[key]) > 20_000
+                    for key in ("old_content", "new_content")
+                )
             if kind == "ActionEvent" and event_name == "FinishAction":
                 annotation_ids = cls._structured_finish_annotation_ids(item)
                 if annotation_ids is not None:
@@ -5213,14 +5226,14 @@ class OpenHandsRuntime:
             readiness=self._input_readiness_from_state(state) if state is not None else None,
         )
 
-    def _read_event(
+    def _read_native_event(
         self,
         handle: RuntimeHandle,
         event_id: str,
         *,
         timeout: float | None = None,
         background: bool = False,
-    ) -> RuntimeEvent | None:
+    ) -> dict[str, Any] | None:
         """Read one formal event identity without scanning a history window.
 
         OpenHands scopes this endpoint to the supplied Conversation, so the
@@ -5249,8 +5262,50 @@ class OpenHandsRuntime:
                 "OpenHands returned a different event identity",
                 409,
             )
+        return item
+
+    def read_file_edit(self, handle: RuntimeHandle, event_id: str) -> dict[str, str] | None:
+        """Read only a successful editor observation, outside normal event hydration."""
+        item = self._read_native_event(handle, event_id)
+        if not item or item.get("kind") != "ObservationEvent":
+            return None
+        observation = item.get("observation")
+        if not isinstance(observation, dict):
+            return None
+        detail = cast(dict[str, Any], observation)
+        if (
+            detail.get("kind") != "FileEditorObservation"
+            or detail.get("is_error") is True
+            or detail.get("command") not in ("create", "str_replace", "insert", "undo_edit")
+        ):
+            return None
+        path = detail.get("path")
+        before = "" if detail["command"] == "create" else detail.get("old_content")
+        after = detail.get("new_content")
+        if not isinstance(path, str) or not isinstance(before, str) or not isinstance(after, str):
+            return None
+        for text in (before, after):
+            if len(text.encode("utf-8")) > 1024 * 1024 or text.count("\n") > 30_000:
+                raise DomainError("FILE_EDIT_TOO_LARGE", "文件快照过大，请查看源文件", 413)
+        return {
+            "path": redact_secret_text(path),
+            "before": redact_secret_text(before),
+            "after": redact_secret_text(after),
+        }
+
+    def _read_event(
+        self,
+        handle: RuntimeHandle,
+        event_id: str,
+        *,
+        timeout: float | None = None,
+        background: bool = False,
+    ) -> RuntimeEvent | None:
+        item = self._read_native_event(handle, event_id, timeout=timeout, background=background)
+        if item is None:
+            return None
         return RuntimeEvent(
-            cursor=validated_event_id,
+            cursor=event_id,
             event_type=self._event_type(item),
             payload=self._event_payload(item),
         )

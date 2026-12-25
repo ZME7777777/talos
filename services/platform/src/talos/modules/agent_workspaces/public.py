@@ -395,11 +395,12 @@ def git_working_file_diff(
     repository_path: str,
     kind: str,
     path: str,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
     from talos.modules.agent_workspaces.application import workspace
 
     return workspace.git_working_file_diff(
-        project_root, runtime_root, file_roots, repository_path, kind, path
+        project_root, runtime_root, file_roots, repository_path, kind, path, cursor
     )
 
 

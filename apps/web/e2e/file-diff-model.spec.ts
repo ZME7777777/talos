@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { diffInlineRanges, gitDiffIsLineEndingOnly, gitDiffLines, intralineDiff, splitDiffRows } from '../src/components/fileDiffModel';
+import { diffInlineRanges, gitDiffIsLineEndingOnly, gitDiffLines, gitDiffPageLines, intralineDiff, splitDiffRows } from '../src/components/fileDiffModel';
+import { fileChangeLines, workspaceFileChanges } from '../src/components/agent-session/fileChanges';
+import type { OpenHandsConversationEvent } from '../src/types';
 
 const changedText = (before: string, after: string) => {
   const ranges = intralineDiff(before, after);
@@ -37,4 +39,63 @@ test('identifies a full-file CRLF/LF normalization without hiding real edits', (
 
   const withContentEdit = gitDiffLines('@@ -1,2 +1,2 @@\n-one\r\n-two\r\n+one\n+changed\n');
   expect(gitDiffIsLineEndingOnly(withContentEdit)).toBe(false);
+});
+
+function edit(id: string, before: string, after: string, truncated = false): OpenHandsConversationEvent {
+  return { id, event_type: 'TOOL_RESULT', payload: { event_name: 'FileEditorObservation', details: {
+    path: 'Demo.java', command: 'str_replace', old_content: before, new_content: after, snapshot_truncated: truncated,
+  } } };
+}
+
+test('file review compares first and last snapshots once and removes reverted edits', () => {
+  const first = edit('one', 'package demo;\na\n', 'package demo;\nb\n');
+  const [file] = workspaceFileChanges([first, edit('two', 'package demo;\nb\n', 'package demo;\nc\n')]);
+  expect(file.lines.map(line => line.text)).toEqual(['package demo;', 'a', 'c']);
+  expect([file.additions, file.deletions]).toEqual([1, 1]);
+  expect(workspaceFileChanges([first, edit('undo', 'package demo;\nb\n', 'package demo;\na\n')])).toEqual([]);
+});
+
+test('truncated observations retain the endpoint IDs even for identical previews', () => {
+  const prefix = 'x'.repeat(20_000);
+  const [file] = workspaceFileChanges([edit('first', prefix, prefix, true), edit('last', prefix, prefix, true)]);
+  expect(file).toMatchObject({ snapshot: { first: 'first', last: 'last' }, contentUnavailable: true, lines: [] });
+});
+
+test('distant changes in a long file preserve intermediate lines', () => {
+  const before = Array.from({ length: 500 }, (_, i) => String(i));
+  const after = [...before];
+  after[10] = 'changed';
+  after[490] = 'changed';
+  const lines = fileChangeLines(before.join('\n'), after.join('\n'));
+  expect(lines.filter(line => line.kind !== 'context')).toHaveLength(4);
+  expect(lines.find(line => line.oldLine === 300)).toMatchObject({ kind: 'context', newLine: 300 });
+});
+
+test('Git keeps increment and decrement operators inside hunks', () => {
+  const lines = gitDiffLines('--- a/file\n+++ b/file\n@@ -1,2 +1,2 @@\n---counter;\n+++counter;\n next();\n');
+  expect(lines.map(line => line.text)).toEqual(['--counter;', '++counter;', 'next();']);
+  expect(lines[2]).toMatchObject({ oldLine: 2, newLine: 2 });
+});
+
+test('a continued Git replacement stays aligned across pages and real hunks stay distinct', () => {
+  const lines = gitDiffPageLines([
+    { diff: '@@ -1,2 +1,2 @@\n-a\n-b\n' },
+    { diff: '@@ -3,0 +1,1 @@\n+c\n', continued_hunk: true },
+    { diff: '@@ -3,0 +2,1 @@\n+d\n@@ -90 +90 @@\n-x\n+y\n', continued_hunk: true },
+  ]);
+  expect(lines).toEqual(gitDiffLines('@@ -1,2 +1,2 @@\n-a\n-b\n+c\n+d\n@@ -90 +90 @@\n-x\n+y\n'));
+  expect(splitDiffRows(lines, (a, b) => a.hunk !== b.hunk)).toHaveLength(4);
+});
+
+
+test('a large replacement aligns every split row even across multiple page breaks', () => {
+  const lines = gitDiffPageLines([
+    { diff: '@@ -1,3200 +1,3200 @@\n' + '-old\n'.repeat(2600) },
+    { diff: '@@ -2601,600 +1,2100 @@\n' + '-old\n'.repeat(600) + '+new\n'.repeat(2100), continued_hunk: true },
+    { diff: '@@ -3201,0 +2101,1100 @@\n' + '+new\n'.repeat(1100), continued_hunk: true },
+  ]);
+  const rows = splitDiffRows(lines, (a, b) => a.hunk !== b.hunk);
+  expect(rows).toHaveLength(3200);
+  expect(rows.at(-1)?.before?.line.oldLine).toBe(3200);
+  expect(rows.at(-1)?.after?.line.newLine).toBe(3200);
 });

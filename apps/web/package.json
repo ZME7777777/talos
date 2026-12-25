@@ -17,6 +17,7 @@
     "@xterm/xterm": "5.5.0",
     "@xyflow/react": "12.8.2",
     "clsx": "2.1.1",
+    "diff": "8.0.4",
     "highlight.js": "11.11.1",
     "katex": "0.16.47",
     "lucide-react": "0.468.0",

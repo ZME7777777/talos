@@ -8448,3 +8448,54 @@ def test_openhands_omits_delegation_policy_without_delegation_tools(
     suffix = _payload_with_tools(openhands_settings, monkeypatch, (RuntimeTool(name="terminal"),))
     assert "<CHILD_CONVERSATION_POLICY>" not in suffix
     assert "<TASK_DELEGATION_POLICY>" not in suffix
+
+
+def test_file_review_fetches_only_authorized_redacted_edit_endpoints(
+    openhands_settings, monkeypatch
+):
+    from talos.modules.agent_sessions.application import history
+
+    runtime = OpenHandsRuntime(openhands_settings)
+    monkeypatch.setattr(history, "get_runtime", lambda: runtime)
+    prefix = "x" * 20_000
+    detail = {
+        "kind": "FileEditorObservation",
+        "command": "str_replace",
+        "path": "demo.py",
+        "old_content": prefix + "\nold",
+        "new_content": prefix + "\npassword=placeholder",
+    }
+    event = {"kind": "ObservationEvent", "id": "first", "observation": detail}
+    preview = runtime._event_payload(event)["details"]
+    assert preview["snapshot_truncated"] is True
+    assert preview["new_content"] == preview["old_content"] == prefix
+    last = dict(event, id="last", observation=dict(detail, new_content=prefix + "\nlast"))
+    events = {"first": event, "last": last}
+    calls = []
+
+    def request(_method, path, **_kwargs):
+        calls.append(path)
+        return events[path.rsplit("/", 1)[1]]
+
+    monkeypatch.setattr(runtime, "_request", request)
+    handle = _handle()
+    result = history.file_edit_snapshots(handle, "first", "first")
+    assert result["after"] == prefix + "\npassword=[redacted]"
+    assert calls == [f"/api/conversations/{handle.conversation_id}/events/first"]
+    assert history.file_edit_snapshots(handle, "first", "last") == {
+        "path": "demo.py",
+        "before": prefix + "\nold",
+        "after": prefix + "\nlast",
+    }
+    last["observation"]["path"] = "different.py"
+    with pytest.raises(DomainError, match="快照"):
+        history.file_edit_snapshots(handle, "first", "last")
+    detail["is_error"] = True
+    assert runtime.read_file_edit(handle, "first") is None
+    detail["is_error"] = False
+    detail["command"] = "view"
+    assert runtime.read_file_edit(handle, "first") is None
+    detail["command"] = "insert"
+    detail["new_content"] = "x" * (1024 * 1024 + 1)
+    with pytest.raises(DomainError, match="过大"):
+        runtime.read_file_edit(handle, "first")

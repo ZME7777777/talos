@@ -131,7 +131,7 @@ export interface AgentSessionApi {
   readonly switchGitBranch: (hostId: AgentSessionHostId, repositoryPath: string, body: import('../types').WorkspaceGitSwitchWrite, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<import('../types').WorkspaceGitRepository>;
   readonly gitLog: (hostId: AgentSessionHostId, repositoryPath: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitLog>;
   readonly gitChanges: (hostId: AgentSessionHostId, repositoryPath: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitChanges>;
-  readonly gitWorkingDiff: (hostId: AgentSessionHostId, repositoryPath: string, kind: WorkspaceGitChangeKind, path: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitFileDiff>;
+  readonly gitWorkingDiff: (hostId: AgentSessionHostId, repositoryPath: string, kind: WorkspaceGitChangeKind, path: string, options?: Omit<AgentSessionFileOptions, 'download'> & { cursor?: string }) => Promise<WorkspaceGitFileDiff>;
   readonly gitCommit: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitCommitDetails>;
   readonly gitDiff: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, path: string, options?: Omit<AgentSessionFileOptions, 'download'> & { cursor?: string; signal?: AbortSignal }) => Promise<WorkspaceGitFileDiff>;
   readonly createWorkDirectory: (hostId: AgentSessionHostId, displayName: string, selectedPaths: string[]) => Promise<AgentSessionWorkDirectory>;
@@ -151,6 +151,7 @@ export interface AgentSessionApi {
   readonly reorderConversation?: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, orderedBindingIds: AgentSessionBindingId[]) => Promise<AgentConversation>;
   readonly archiveConversation?: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<AgentConversation>;
   readonly deleteConversation: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<import('../types').AgentConversationDeleteResult>;
+  readonly fileEdit: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, first: string, last: string, signal?: AbortSignal) => Promise<{ path: string; before: string; after: string }>;
   readonly conversationEvents: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, cursor?: string, historyCursor?: string, diagnosticTrigger?: string, signal?: AbortSignal) => Promise<OpenHandsConversationEventBatch>;
   readonly conversationMessageIndex: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, historyCursor: string, signal?: AbortSignal) => Promise<import('../types').AgentConversationMessageIndex>;
   readonly conversationHydration: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, signal?: AbortSignal, cursor?: string) => Promise<AgentConversationHydration>;
@@ -258,6 +259,7 @@ export const agentWorkspaceSessionGateway: AgentSessionGateway = {
     reorderConversation: api.reorderAgentConversation,
     archiveConversation: api.archiveAgentConversation,
     deleteConversation: api.deleteAgentConversation,
+    fileEdit: api.agentFileEdit,
     conversationEvents: (workspaceId, bindingId, cursor, historyCursor, diagnosticTrigger, signal) =>
       api.agentConversationEvents(workspaceId, bindingId, cursor, historyCursor, diagnosticTrigger, signal),
     conversationMessageIndex: api.agentConversationMessageIndex,
@@ -382,7 +384,7 @@ export function flowNodeSessionGateway(
       gitChanges: (_hostId, repositoryPath, options) =>
         nodeSessionApi.gitChanges(flowRunId, attemptId, repositoryPath, options?.bindingId, options?.workDirectoryId),
       gitWorkingDiff: (_hostId, repositoryPath, kind, path, options) =>
-        nodeSessionApi.gitWorkingDiff(flowRunId, attemptId, repositoryPath, kind, path, options?.bindingId, options?.workDirectoryId),
+        nodeSessionApi.gitWorkingDiff(flowRunId, attemptId, repositoryPath, kind, path, options?.bindingId, options?.workDirectoryId, options?.cursor),
       gitCommit: (_hostId, repositoryPath, commit, options) =>
         nodeSessionApi.gitCommit(flowRunId, attemptId, repositoryPath, commit, options?.bindingId, options?.workDirectoryId),
       gitDiff: (_hostId, repositoryPath, commit, path, options) =>
@@ -428,6 +430,8 @@ export function flowNodeSessionGateway(
       setConversationUnread: (_hostId, bindingId, unread, unreadOrigin) =>
         nodeSessionApi.setUnread(flowRunId, attemptId, bindingId, unread, unreadOrigin),
       deleteConversation: (_hostId, bindingId) => nodeSessionApi.remove(flowRunId, attemptId, bindingId),
+      fileEdit: (_hostId, bindingId, first, last, signal) =>
+        nodeSessionApi.fileEdit(flowRunId, attemptId, bindingId, first, last, signal),
       conversationEvents: (_hostId, bindingId, cursor, historyCursor, diagnosticTrigger, signal) =>
         nodeSessionApi.events(flowRunId, attemptId, bindingId, cursor, historyCursor, diagnosticTrigger, signal),
       conversationMessageIndex: (_hostId, bindingId, historyCursor, signal) =>

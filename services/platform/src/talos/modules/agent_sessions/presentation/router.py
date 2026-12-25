@@ -758,6 +758,7 @@ async def node_session_workspace_git_working_diff(
     path: str = Query(...),
     binding_id: str | None = Query(default=None),
     work_directory_id: str | None = Query(default=None),
+    cursor: str | None = Query(default=None, max_length=4096),
 ) -> dict[str, Any]:
     return await run_blocking_auxiliary(
         container,
@@ -770,6 +771,7 @@ async def node_session_workspace_git_working_diff(
             path=path,
             binding_id=binding_id,
             work_directory_id=work_directory_id,
+            cursor=cursor,
         ),
     )
 
@@ -1062,6 +1064,32 @@ async def delete_node_session(
         ),
     )
     return JSONResponse(deletion, status_code=202) if deletion else Response(status_code=204)
+
+
+@router.get(f"{_BASE}/{{binding_id}}/file-edit")
+async def node_session_file_edit(
+    flow_run_id: str,
+    attempt_id: str,
+    binding_id: str,
+    container: ContainerDep,
+    first: Annotated[str, Query(min_length=1, max_length=200)],
+    last: Annotated[str, Query(min_length=1, max_length=200)],
+) -> dict[str, Any]:
+    node_conversations = agent_sessions.flow_node_conversations
+
+    def project(session: Any, prepared: Any, snapshots: dict[str, str]) -> dict[str, Any]:
+        node_conversations.assert_prepared_flow_run_conversation_events_current(session, prepared)
+        return snapshots
+
+    return await run_formal_events(
+        container,
+        lambda session: node_conversations.prepare_flow_run_conversation_events(
+            session, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id
+        ),
+        lambda prepared: conversation_history.file_edit_snapshots(prepared.handle, first, last),
+        project,
+        history=True,
+    )
 
 
 @router.get(f"{_BASE}/{{binding_id}}/message-index")
