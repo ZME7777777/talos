@@ -2678,17 +2678,22 @@ function WorkspaceFileTree({ entries, root, selectedFile, selectedPaths, expande
       budget -= 1;
     }
   }, [endIndex, expandAll, isOpen, loadedDirectories, loadingDirectories, onLoadMore, rows, startIndex]);
-  const selectedRowIndex = useMemo(() => selectedFile ? rows.findIndex(row => row.kind === 'node' && row.node.path === selectedFile) : -1, [rows, selectedFile]);
+  const revealedFile = useRef<string | undefined>(undefined);
   useEffect(() => {
-    // Source navigation can expand lazy directory pages before the target row
-    // exists. Once it does, bring the selected row into view (rows are virtual).
+    // Wait for lazy pages, then reveal each selection only once. Toggling a
+    // directory can move the row without requesting another reveal.
+    if (revealedFile.current === selectedFile) return;
+    revealedFile.current = undefined;
     const element = scrollerRef.current;
-    if (!element || selectedRowIndex < 0) return;
+    if (!element || !selectedFile) return;
+    const selectedRowIndex = rows.findIndex(row => row.kind === 'node' && row.node.path === selectedFile);
+    if (selectedRowIndex < 0) return;
+    revealedFile.current = selectedFile;
     const top = selectedRowIndex * FILE_TREE_ROW_HEIGHT;
     if (top < element.scrollTop || top + FILE_TREE_ROW_HEIGHT > element.scrollTop + element.clientHeight) {
       element.scrollTop = Math.max(0, top - element.clientHeight / 2);
     }
-  }, [selectedFile, selectedRowIndex]);
+  }, [rows, selectedFile]);
   const selectEntry = (node: WorkspaceTreeNode, event: ReactMouseEvent<HTMLButtonElement>) => {
     const toggling = event.metaKey || event.ctrlKey;
     const anchorIndex = selectionAnchor.current ? visibleNodes.findIndex(item => item.node.path === selectionAnchor.current) : -1;

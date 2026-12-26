@@ -1615,6 +1615,43 @@ test('workspace file tree copies selected names and relative paths with shortcut
 });
 
 
+test('workspace file tree keeps its scroll position when toggling a directory above the current file', async ({ page }) => {
+  await openWorkspace(page);
+  const root = '/runtime/workspace/project';
+  const files = Array.from({ length: 100 }, (_, index) => ({
+    path: `${root}/file-${String(index).padStart(2, '0')}.md`, kind: 'file', size: 42,
+  }));
+  await page.route('**/api/v1/agent-workspaces/*/workspace/directory**', route => {
+    const parentPath = new URL(route.request().url()).searchParams.get('parent_path') ?? root;
+    const entries = parentPath === root
+      ? [{ path: `${root}/src`, kind: 'directory', size: 0 }, ...files]
+      : [{ path: `${root}/src/config.ts`, kind: 'file', size: 42 }];
+    return json(route, { parent_path: parentPath, entries, next_cursor: null });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '文件', exact: true }).click();
+  const tree = page.getByRole('tree', { name: '工作区目录树' });
+  const expand = tree.getByRole('button', { name: '展开目录 src' });
+  await expect(expand).toBeVisible();
+  await tree.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const file = tree.getByRole('button', { name: 'file-99.md', exact: true });
+  await file.click();
+  await expect(file).toHaveClass(/active/);
+  await tree.evaluate(element => { element.scrollTop = 0; });
+  await expand.click();
+  await expect(tree.getByRole('button', { name: 'config.ts', exact: true })).toBeInViewport();
+  expect(await tree.evaluate(element => element.scrollTop)).toBe(0);
+  const directory = tree.getByRole('button', { name: 'src', exact: true });
+  await directory.click();
+  await expect(expand).toBeVisible();
+  await expect(directory).toBeInViewport();
+  expect(await tree.evaluate(element => element.scrollTop)).toBe(0);
+  await page.getByRole('button', { name: '在文件栏中定位当前文件', exact: true }).click();
+  await expect(file).toBeInViewport();
+  await expect(file).toHaveClass(/active/);
+});
+
 test('workspace file tree locates the current file after its directory is collapsed', async ({ page }) => {
   await openWorkspace(page);
   const root = '/runtime/workspace/project';

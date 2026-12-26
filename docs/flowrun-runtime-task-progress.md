@@ -19449,3 +19449,13 @@ typecheck 与 git diff --check。临时 Git 仓库的 3,200 行替换和跨 hunk
 git show 一致，633,719 字节本地补丁分页拼回后与 git diff 逐字节一致。受影响文件
 Ruff、ESLint、Pyright 与基线比较无新增诊断。唯一 Alembic head 为 0236_codex_catalog。
 未改 SDK、运行镜像和数据库结构，未在 Windows 开发主机部署或读取用户真实会话。
+
+### FILE-TREE-01 文件栏展开与收起目录时保持滚动位置 — DONE（本地验证，未部署）
+
+工作区文件树等待新选中的文件行加载后只定位一次。上方目录展开、异步加载或收起改变行号时，
+保留用户的滚动位置。工具栏仍可显式定位同一文件。
+
+修复前在 100 个文件的列表中复现跳回末尾。修复后新增 Playwright 用例连续通过 3 次，
+文件树定向复测 4 项通过，Web typecheck 与 git diff --check 通过。另有复制相对路径快捷键和
+最小宽度折叠 2 项用例失败，在修改前的 5f571552 上复现相同结果。ESLint 的 2 条 Hook 依赖
+警告与基线一致。唯一 Alembic head 为 0236_codex_catalog。
